@@ -1,0 +1,7 @@
+node_modules/
+cache/
+artifacts/
+contract-info.json
+contract-address.json
+.env
+*.log

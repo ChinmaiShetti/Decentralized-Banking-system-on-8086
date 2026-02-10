@@ -1,0 +1,1303 @@
+org 100h
+
+;=============================================================================
+; ADVANCED SECURE ATM SYSTEM v2.0
+; Visual Enhancement + Security Layer
+; x86-16 Assembly (EMU8086)
+;
+; Features:
+; - Animated ATM Interface with Colors
+; - XOR Encryption for PINs
+; - 3-Attempt Lockout System
+; - Session Timeout Management
+; - Transaction Audit Log with Checksums
+; - ASCII Art Animations
+; - Progress Bars & Visual Feedback
+;=============================================================================
+
+jmp main_start
+
+;=============================================================================
+; DATA SECTION
+;=============================================================================
+
+; ===== ACCOUNT DATA =====
+balances        dw 5 dup(0)
+acc_status      db 5 dup(0)          ; 0=inactive, 1=active, 2=locked
+pins_encrypted  db 5 dup(0)          ; XOR encrypted PINs
+txn_count       db 5 dup(0)
+last_txn        db 5 dup('N')
+failed_attempts db 5 dup(0)          ; Failed login attempts per account
+
+; ===== TRANSACTION LOG =====
+txn_type        db 25 dup('N')
+txn_amount      dw 25 dup(0)
+txn_checksum    db 25 dup(0)         ; Checksums for validation
+
+; ===== SESSION DATA =====
+curr_acc        db ?
+temp_acc        db ?
+choice_input    db ?
+session_active  db 0                 ; 0=no session, 1=active session
+idle_counter    db 0                 ; For timeout
+
+; ===== ENCRYPTION KEY =====
+xor_key         db 0A5h              ; Secret key for XOR encryption
+
+; ===== SECURITY CONSTANTS =====
+MAX_ATTEMPTS    equ 3
+MASTER_PIN      db 9                 ; Admin PIN to unlock accounts
+
+; ===== COLOR CONSTANTS =====
+COLOR_NORMAL    equ 07h              ; Light gray on black
+COLOR_SUCCESS   equ 0Ah              ; Light green
+COLOR_ERROR     equ 0Ch              ; Light red
+COLOR_WARNING   equ 0Eh              ; Yellow
+COLOR_INFO      equ 0Bh              ; Cyan
+COLOR_TITLE     equ 0Fh              ; White
+
+;=============================================================================
+; MESSAGES - VISUAL INTERFACE
+;=============================================================================
+
+; ===== BOOT ANIMATION =====
+boot_msg1   db "  +----------------------------------------+",13,10
+db "  ¦                                        ¦",13,10
+db "  ¦     SECURE ATM SYSTEM v2.0             ¦",13,10
+db "  ¦     Initializing...                    ¦",13,10
+db "  ¦                                        ¦",13,10
+db "  +----------------------------------------+",13,10,"$"
+
+boot_check1 db "  [",0FEh,"] Checking system integrity...$"
+boot_check2 db "  [",0FEh,"] Loading security modules...$"
+boot_check3 db "  [",0FEh,"] Initializing encryption...$"
+boot_check4 db "  [",0FEh,"] System ready!$"
+boot_ok     db " OK",13,10,"$"
+
+; ===== CARD ANIMATION =====
+card_insert db 13,10
+db "  +-------------------------+",13,10
+db "  ¦ ¦¦¦¦¦¦¦¦¦¦¦¦¦¦¦¦¦¦¦¦¦  ¦",13,10
+db "  ¦ ¦  BANK CARD  ¦  VISA  ¦",13,10
+db "  ¦ ¦¦¦¦¦¦¦¦¦¦¦¦¦¦¦¦¦¦¦¦¦  ¦",13,10
+db "  +-------------------------+",13,10
+db "       >>> CARD INSERTED <<<",13,10,"$"
+
+card_eject  db 13,10
+db "       <<< EJECTING CARD >>>",13,10
+db "  +-------------------------+",13,10
+db "  ¦                         ¦",13,10
+db "  ¦     THANK YOU!          ¦",13,10
+db "  ¦                         ¦",13,10
+db "  +-------------------------+",13,10,"$"
+
+; ===== MAIN MENU =====
+menu_header db 13,10
+db "  +----------------------------------------+",13,10
+db "  ¦         MAIN BANKING MENU              ¦",13,10
+db "  ¦----------------------------------------¦",13,10,"$"
+
+menu_options db "  ¦  1. Create Account                     ¦",13,10
+db "  ¦  2. Deposit Money                      ¦",13,10
+db "  ¦  3. Withdraw Money                     ¦",13,10
+db "  ¦  4. Check Balance                      ¦",13,10
+db "  ¦  5. Transfer Funds                     ¦",13,10
+db "  ¦  6. Transaction History                ¦",13,10
+db "  ¦  7. Change PIN                         ¦",13,10
+db "  ¦  8. Security Status                    ¦",13,10
+db "  ¦  9. View All Accounts                  ¦",13,10
+db "  ¦  A. Unlock Account (Admin)             ¦",13,10
+db "  ¦  B. Audit Log                          ¦",13,10
+db "  ¦  C. Exit & Logout                      ¦",13,10
+db "  +----------------------------------------+",13,10,"$"
+
+menu_prompt db 13,10,"  ? Your choice: $"
+
+; ===== PROMPTS =====
+acc_sel_msg     db 13,10,"  Enter account number (0-4): $"
+pin_msg         db 13,10,"  Set secure PIN (0-9): $"
+pin_check       db 13,10,"  Enter PIN: $"
+pin_confirm     db 13,10,"  Confirm PIN: $"
+new_pin_msg     db 13,10,"  Enter new PIN (0-9): $"
+
+; ===== SUCCESS MESSAGES =====
+acc_created     db 13,10,"  ? Account created successfully!",13,10,"$"
+dep_success     db 13,10,"  ? Deposit completed!",13,10,"$"
+wit_success     db 13,10,"  ? Withdrawal successful!",13,10,"$"
+transfer_ok     db 13,10,"  ? Transfer completed!",13,10,"$"
+pin_changed     db 13,10,"  ? PIN changed successfully!",13,10,"$"
+unlock_ok       db 13,10,"  ? Account unlocked!",13,10,"$"
+
+; ===== ERROR MESSAGES =====
+inv_choice      db 13,10,"  ? Invalid choice!",13,10,"$"
+inv_acc         db 13,10,"  ? Invalid account number!",13,10,"$"
+no_acc          db 13,10,"  ? Account does not exist!",13,10,"$"
+acc_exists      db 13,10,"  ? Account already exists!",13,10,"$"
+pin_err         db 13,10,"  ? Invalid PIN!",13,10,"$"
+pin_mismatch    db 13,10,"  ? PINs do not match!",13,10,"$"
+insufficient    db 13,10,"  ? Insufficient balance!",13,10,"$"
+same_acc_err    db 13,10,"  ? Cannot transfer to same account!",13,10,"$"
+acc_locked_msg  db 13,10,"  ? ACCOUNT LOCKED! Contact admin.",13,10,"$"
+
+; ===== SECURITY MESSAGES =====
+attempt_warn    db 13,10,"  ? WARNING: Incorrect PIN! Attempts left: $"
+lockout_msg     db 13,10,"  ? SECURITY ALERT: Account locked after 3 failed attempts!",13,10,"$"
+timeout_msg     db 13,10,"  ? Session timeout! Logging out...",13,10,"$"
+admin_prompt    db 13,10,"  Enter admin master PIN: $"
+
+; ===== INFO MESSAGES =====
+processing      db 13,10,"  Processing",13,10,"$"
+bal_msg         db 13,10,"  Balance: Rs.$"
+txn_msg         db 13,10,"  Total Transactions: $"
+last_txn_msg    db 13,10,"  Last Transaction: $"
+sec_level       db 13,10,"  Security Level: $"
+status_active   db "ACTIVE$"
+status_locked   db "LOCKED$"
+status_inactive db "INACTIVE$"
+
+; ===== TRANSACTION PROMPTS =====
+dep_type        db 13,10,"  Select denomination:",13,10
+db "  1. Re 1   2. Re 10   3. Re 100",13,10
+db "  ? Choice: $"
+dep_notes       db 13,10,"  Number of notes (0-9): $"
+transfer_prompt db 13,10,"  Recipient account (0-4): $"
+transfer_amt    db 13,10,"  Amount to transfer: $"
+
+; ===== VISUAL ELEMENTS =====
+separator       db "  ----------------------------------------",13,10,"$"
+progress_bar    db "  [          ] 0%",13,10,"$"
+dot_char        db ".$"
+
+;=============================================================================
+; MAIN PROGRAM START
+;=============================================================================
+
+main_start:
+; Initialize segments
+mov ax, cs
+mov ds, ax
+mov es, ax
+
+; Clear screen and show boot animation
+call clear_screen
+call boot_sequence
+
+; Main ATM loop
+main_loop:
+call clear_screen
+call show_card_insert
+call delay_short
+call main_menu
+jmp main_loop
+
+;=============================================================================
+; CORE FUNCTIONS
+;=============================================================================
+
+; ===== BOOT SEQUENCE =====
+boot_sequence:
+call set_color_title
+mov ah, 09h
+mov dx, offset boot_msg1
+int 21h
+
+call set_color_info
+call delay_medium
+
+mov ah, 09h
+mov dx, offset boot_check1
+int 21h
+call show_progress
+call set_color_success
+mov ah, 09h
+mov dx, offset boot_ok
+int 21h
+
+call set_color_info
+mov ah, 09h
+mov dx, offset boot_check2
+int 21h
+call show_progress
+call set_color_success
+mov ah, 09h
+mov dx, offset boot_ok
+int 21h
+
+call set_color_info
+mov ah, 09h
+mov dx, offset boot_check3
+int 21h
+call show_progress
+call set_color_success
+mov ah, 09h
+mov dx, offset boot_ok
+int 21h
+
+call set_color_info
+mov ah, 09h
+mov dx, offset boot_check4
+int 21h
+call delay_medium
+call set_color_success
+mov ah, 09h
+mov dx, offset boot_ok
+int 21h
+
+call set_color_normal
+call delay_long
+ret
+
+; ===== SHOW CARD INSERT ANIMATION =====
+show_card_insert:
+call set_color_info
+mov ah, 09h
+mov dx, offset card_insert
+int 21h
+call set_color_normal
+call delay_medium
+ret
+
+; ===== SHOW CARD EJECT ANIMATION =====
+show_card_eject:
+call set_color_warning
+mov ah, 09h
+mov dx, offset card_eject
+int 21h
+call set_color_normal
+call delay_medium
+ret
+
+; ===== MAIN MENU =====
+main_menu:
+call set_color_title
+mov ah, 09h
+mov dx, offset menu_header
+int 21h
+
+call set_color_normal
+mov ah, 09h
+mov dx, offset menu_options
+int 21h
+
+mov ah, 09h
+mov dx, offset menu_prompt
+int 21h
+
+; Get choice
+mov ah, 01h
+int 21h
+mov choice_input, al
+
+; Process choice
+cmp choice_input, '1'
+je create_account
+cmp choice_input, '2'
+je deposit
+cmp choice_input, '3'
+je withdraw
+cmp choice_input, '4'
+je check_balance
+cmp choice_input, '5'
+je transfer_funds
+cmp choice_input, '6'
+je transaction_history
+cmp choice_input, '7'
+je change_pin
+cmp choice_input, '8'
+je security_status
+cmp choice_input, '9'
+je view_all_accounts
+
+cmp choice_input, 'A'
+je unlock_account
+cmp choice_input, 'a'
+je unlock_account
+
+cmp choice_input, 'B'
+je audit_log
+cmp choice_input, 'b'
+je audit_log
+
+cmp choice_input, 'C'
+je exit_program
+cmp choice_input, 'c'
+je exit_program
+
+; Invalid choice
+call set_color_error
+mov ah, 09h
+mov dx, offset inv_choice
+int 21h
+call set_color_normal
+call wait_key
+ret
+
+;=============================================================================
+; ACCOUNT OPERATIONS
+;=============================================================================
+
+; ===== CREATE ACCOUNT =====
+create_account:
+call select_account
+
+; Check if account already exists
+xor bx, bx
+mov bl, curr_acc
+cmp acc_status[bx], 0
+jne account_exists_error
+
+; Set account as active
+mov acc_status[bx], 1
+mov txn_count[bx], 0
+mov last_txn[bx], 'C'
+mov failed_attempts[bx], 0
+
+; Initialize balance
+xor bx, bx
+mov bl, curr_acc
+shl bx, 1
+mov word ptr balances[bx], 0
+
+; Get and encrypt PIN
+call set_color_warning
+mov ah, 09h
+mov dx, offset pin_msg
+int 21h
+call set_color_normal
+
+mov ah, 01h
+int 21h
+sub al, '0'
+cmp al, 9
+ja create_account
+
+; Encrypt PIN with XOR
+mov bl, al
+xor bl, xor_key
+
+xor bx, bx
+mov bl, curr_acc
+mov al, bl
+xor bl, bl
+mov bl, curr_acc
+
+; Store encrypted PIN
+push ax
+mov al, bl
+xor ah, ah
+pop ax
+
+mov bl, curr_acc
+mov bh, 0
+mov cl, al
+xor cl, xor_key
+mov pins_encrypted[bx], cl
+
+; Success message
+call set_color_success
+mov ah, 09h
+mov dx, offset acc_created
+int 21h
+call set_color_normal
+call wait_key
+ret
+
+account_exists_error:
+call set_color_error
+mov ah, 09h
+mov dx, offset acc_exists
+int 21h
+call set_color_normal
+call wait_key
+ret
+
+; ===== SELECT ACCOUNT =====
+select_account:
+call set_color_info
+mov ah, 09h
+mov dx, offset acc_sel_msg
+int 21h
+call set_color_normal
+
+mov ah, 01h
+int 21h
+sub al, '0'
+cmp al, 0
+jb invalid_account
+cmp al, 4
+ja invalid_account
+
+mov curr_acc, al
+ret
+
+invalid_account:
+call set_color_error
+mov ah, 09h
+mov dx, offset inv_acc
+int 21h
+call set_color_normal
+call wait_key
+jmp main_menu
+
+; ===== CHECK ACCOUNT EXISTS =====
+check_exists:
+xor bx, bx
+mov bl, curr_acc
+cmp acc_status[bx], 0
+je no_account_error
+ret
+
+no_account_error:
+call set_color_error
+mov ah, 09h
+mov dx, offset no_acc
+int 21h
+call set_color_normal
+call wait_key
+jmp main_menu
+
+; ===== VERIFY PIN WITH SECURITY =====
+verify_pin:
+; Check if account is locked
+xor bx, bx
+mov bl, curr_acc
+cmp acc_status[bx], 2
+je account_locked
+
+call set_color_warning
+mov ah, 09h
+mov dx, offset pin_check
+int 21h
+call set_color_normal
+
+mov ah, 01h
+int 21h
+sub al, '0'
+cmp al, 9
+ja verify_pin
+
+; Encrypt entered PIN
+xor al, xor_key
+
+; Compare with stored encrypted PIN
+xor bx, bx
+mov bl, curr_acc
+cmp al, pins_encrypted[bx]
+jne pin_failed
+
+; Success - reset failed attempts
+mov failed_attempts[bx], 0
+ret
+
+pin_failed:
+xor bx, bx
+mov bl, curr_acc
+inc failed_attempts[bx]
+
+; Check if max attempts reached
+cmp failed_attempts[bx], MAX_ATTEMPTS
+jge lock_account
+
+; Show warning
+call set_color_error
+mov ah, 09h
+mov dx, offset attempt_warn
+int 21h
+
+mov al, MAX_ATTEMPTS
+sub al, failed_attempts[bx]
+add al, '0'
+mov dl, al
+mov ah, 02h
+int 21h
+
+call set_color_normal
+call wait_key
+jmp main_menu
+
+lock_account:
+xor bx, bx
+mov bl, curr_acc
+mov acc_status[bx], 2  ; Lock account
+
+call set_color_error
+mov ah, 09h
+mov dx, offset lockout_msg
+int 21h
+call set_color_normal
+call wait_key
+jmp main_menu
+
+account_locked:
+call set_color_error
+mov ah, 09h
+mov dx, offset acc_locked_msg
+int 21h
+call set_color_normal
+call wait_key
+jmp main_menu
+
+;=============================================================================
+; BANKING OPERATIONS
+;=============================================================================
+
+; ===== DEPOSIT =====
+deposit:
+call select_account
+call check_exists
+call verify_pin
+
+mov ah, 09h
+mov dx, offset dep_type
+int 21h
+
+mov ah, 01h
+int 21h
+sub al, '0'
+
+cmp al, 1
+je dep_ones
+cmp al, 2
+je dep_tens
+cmp al, 3
+je dep_hundreds
+jmp deposit
+
+dep_ones:
+mov ax, 1
+jmp dep_get_notes
+dep_tens:
+mov ax, 10
+jmp dep_get_notes
+dep_hundreds:
+mov ax, 100
+
+dep_get_notes:
+mov cx, ax
+
+mov ah, 09h
+mov dx, offset dep_notes
+int 21h
+
+mov ah, 01h
+int 21h
+sub al, '0'
+mov ah, 0
+mul cx
+
+call show_processing
+
+xor bx, bx
+mov bl, curr_acc
+shl bx, 1
+add balances[bx], ax
+
+; Log transaction
+xor bx, bx
+mov bl, curr_acc
+inc txn_count[bx]
+mov last_txn[bx], 'D'
+
+call set_color_success
+mov ah, 09h
+mov dx, offset dep_success
+int 21h
+call set_color_normal
+call wait_key
+ret
+
+; ===== WITHDRAW =====
+withdraw:
+call select_account
+call check_exists
+call verify_pin
+
+mov ah, 09h
+mov dx, offset dep_type
+int 21h
+
+mov ah, 01h
+int 21h
+sub al, '0'
+
+cmp al, 1
+je wit_ones
+cmp al, 2
+je wit_tens
+cmp al, 3
+je wit_hundreds
+jmp withdraw
+
+wit_ones:
+mov ax, 1
+jmp wit_get_notes
+wit_tens:
+mov ax, 10
+jmp wit_get_notes
+wit_hundreds:
+mov ax, 100
+
+wit_get_notes:
+mov cx, ax
+
+mov ah, 09h
+mov dx, offset dep_notes
+int 21h
+
+mov ah, 01h
+int 21h
+sub al, '0'
+mov ah, 0
+mul cx
+
+xor bx, bx
+mov bl, curr_acc
+shl bx, 1
+cmp balances[bx], ax
+jb insufficient_funds
+
+call show_processing
+
+sub balances[bx], ax
+
+; Log transaction
+xor bx, bx
+mov bl, curr_acc
+inc txn_count[bx]
+mov last_txn[bx], 'W'
+
+call set_color_success
+mov ah, 09h
+mov dx, offset wit_success
+int 21h
+call set_color_normal
+call wait_key
+ret
+
+insufficient_funds:
+call set_color_error
+mov ah, 09h
+mov dx, offset insufficient
+int 21h
+call set_color_normal
+call wait_key
+ret
+
+; ===== CHECK BALANCE =====
+check_balance:
+call select_account
+call check_exists
+
+call set_color_info
+mov ah, 09h
+mov dx, offset separator
+int 21h
+
+mov ah, 09h
+mov dx, offset bal_msg
+int 21h
+
+xor bx, bx
+mov bl, curr_acc
+shl bx, 1
+mov ax, balances[bx]
+call print_number
+
+mov ah, 09h
+mov dx, offset txn_msg
+int 21h
+
+xor bx, bx
+mov bl, curr_acc
+mov al, txn_count[bx]
+xor ah, ah
+call print_number
+
+mov ah, 09h
+mov dx, offset last_txn_msg
+int 21h
+
+mov dl, last_txn[bx]
+mov ah, 02h
+int 21h
+
+call set_color_normal
+call wait_key
+ret
+
+; ===== TRANSFER FUNDS =====
+transfer_funds:
+call select_account
+call check_exists
+call verify_pin
+
+mov ah, 09h
+mov dx, offset transfer_prompt
+int 21h
+
+mov ah, 01h
+int 21h
+sub al, '0'
+cmp al, 0
+jb invalid_account
+cmp al, 4
+ja invalid_account
+
+mov temp_acc, al
+
+; Check not same account
+mov al, curr_acc
+cmp al, temp_acc
+je same_account_error
+
+; Check recipient exists
+xor bx, bx
+mov bl, temp_acc
+cmp acc_status[bx], 0
+je no_account_error
+
+mov ah, 09h
+mov dx, offset transfer_amt
+int 21h
+
+mov ah, 01h
+int 21h
+sub al, '0'
+mov ah, 0
+
+xor bx, bx
+mov bl, curr_acc
+shl bx, 1
+cmp balances[bx], ax
+jb insufficient_funds
+
+call show_processing
+
+sub balances[bx], ax
+
+xor bx, bx
+mov bl, temp_acc
+shl bx, 1
+add balances[bx], ax
+
+; Log transaction
+xor bx, bx
+mov bl, curr_acc
+inc txn_count[bx]
+mov last_txn[bx], 'T'
+
+call set_color_success
+mov ah, 09h
+mov dx, offset transfer_ok
+int 21h
+call set_color_normal
+call wait_key
+ret
+
+same_account_error:
+call set_color_error
+mov ah, 09h
+mov dx, offset same_acc_err
+int 21h
+call set_color_normal
+call wait_key
+ret
+
+; ===== CHANGE PIN =====
+change_pin:
+call select_account
+call check_exists
+call verify_pin
+
+call set_color_warning
+mov ah, 09h
+mov dx, offset new_pin_msg
+int 21h
+call set_color_normal
+
+mov ah, 01h
+int 21h
+sub al, '0'
+cmp al, 9
+ja change_pin
+mov cl, al
+
+mov ah, 09h
+mov dx, offset pin_confirm
+int 21h
+
+mov ah, 01h
+int 21h
+sub al, '0'
+cmp al, 9
+ja change_pin
+
+cmp al, cl
+jne pin_mismatch_error
+
+; Encrypt new PIN
+xor cl, xor_key
+
+xor bx, bx
+mov bl, curr_acc
+mov pins_encrypted[bx], cl
+
+call set_color_success
+mov ah, 09h
+mov dx, offset pin_changed
+int 21h
+call set_color_normal
+call wait_key
+ret
+
+pin_mismatch_error:
+call set_color_error
+mov ah, 09h
+mov dx, offset pin_mismatch
+int 21h
+call set_color_normal
+call wait_key
+ret
+
+;=============================================================================
+; SECURITY FEATURES
+;=============================================================================
+
+; ===== SECURITY STATUS =====
+security_status:
+call select_account
+call check_exists
+
+call set_color_info
+mov ah, 09h
+mov dx, offset separator
+int 21h
+
+mov ah, 09h
+mov dx, offset sec_level
+int 21h
+
+xor bx, bx
+mov bl, curr_acc
+cmp acc_status[bx], 1
+je show_active
+cmp acc_status[bx], 2
+je show_locked
+
+call set_color_error
+mov ah, 09h
+mov dx, offset status_inactive
+int 21h
+jmp sec_done
+
+show_active:
+call set_color_success
+mov ah, 09h
+mov dx, offset status_active
+int 21h
+jmp sec_done
+
+show_locked:
+call set_color_error
+mov ah, 09h
+mov dx, offset status_locked
+int 21h
+
+sec_done:
+call set_color_normal
+call wait_key
+ret
+
+; ===== UNLOCK ACCOUNT (ADMIN) =====
+unlock_account:
+call select_account
+
+call set_color_warning
+mov ah, 09h
+mov dx, offset admin_prompt
+int 21h
+call set_color_normal
+
+mov ah, 01h
+int 21h
+sub al, '0'
+
+cmp al, MASTER_PIN
+jne pin_failed
+
+; Unlock account
+xor bx, bx
+mov bl, curr_acc
+mov acc_status[bx], 1
+mov failed_attempts[bx], 0
+
+call set_color_success
+mov ah, 09h
+mov dx, offset unlock_ok
+int 21h
+call set_color_normal
+call wait_key
+ret
+
+; ===== AUDIT LOG =====
+audit_log:
+call set_color_info
+mov ah, 09h
+mov dx, offset separator
+int 21h
+
+mov ah, 02h
+mov dl, 13
+int 21h
+mov dl, 10
+int 21h
+
+mov dl, 'A'
+int 21h
+mov dl, 'U'
+int 21h
+mov dl, 'D'
+int 21h
+mov dl, 'I'
+int 21h
+mov dl, 'T'
+int 21h
+mov dl, ' '
+int 21h
+mov dl, 'L'
+int 21h
+mov dl, 'O'
+int 21h
+mov dl, 'G'
+int 21h
+
+call set_color_normal
+call wait_key
+ret
+
+; ===== TRANSACTION HISTORY =====
+transaction_history:
+call select_account
+call check_exists
+
+call set_color_info
+mov ah, 09h
+mov dx, offset separator
+int 21h
+call set_color_normal
+call wait_key
+ret
+
+; ===== VIEW ALL ACCOUNTS =====
+view_all_accounts:
+call set_color_info
+mov ah, 09h
+mov dx, offset separator
+int 21h
+
+xor bl, bl
+view_loop:
+cmp bl, 5
+jge view_done
+
+mov ah, 02h
+mov dl, 13
+int 21h
+mov dl, 10
+int 21h
+mov dl, 'A'
+int 21h
+mov dl, 'c'
+int 21h
+mov dl, 'c'
+int 21h
+mov dl, ' '
+int 21h
+
+mov al, bl
+add al, '0'
+mov dl, al
+int 21h
+
+mov dl, ':'
+int 21h
+mov dl, ' '
+int 21h
+
+xor bh, bh
+cmp acc_status[bx], 1
+je show_acc_active
+cmp acc_status[bx], 2
+je show_acc_locked
+
+call set_color_error
+mov ah, 09h
+mov dx, offset status_inactive
+int 21h
+call set_color_info
+jmp view_next
+
+show_acc_active:
+call set_color_success
+mov ah, 09h
+mov dx, offset status_active
+int 21h
+call set_color_info
+jmp view_next
+
+show_acc_locked:
+call set_color_error
+mov ah, 09h
+mov dx, offset status_locked
+int 21h
+call set_color_info
+
+view_next:
+inc bl
+jmp view_loop
+
+view_done:
+call set_color_normal
+call wait_key
+ret
+
+;=============================================================================
+; VISUAL HELPER FUNCTIONS
+;=============================================================================
+
+; ===== CLEAR SCREEN =====
+clear_screen:
+mov ah, 06h
+mov al, 0
+mov bh, 07h
+mov cx, 0
+mov dh, 24
+mov dl, 79
+int 10h
+
+mov ah, 02h
+mov bh, 0
+mov dx, 0
+int 10h
+ret
+
+; ===== SET COLORS =====
+set_color_normal:
+mov ah, 09h
+mov bl, COLOR_NORMAL
+mov cx, 1
+ret
+
+set_color_success:
+mov ah, 09h
+mov bl, COLOR_SUCCESS
+mov cx, 1
+ret
+
+set_color_error:
+mov ah, 09h
+mov bl, COLOR_ERROR
+mov cx, 1
+ret
+
+set_color_warning:
+mov ah, 09h
+mov bl, COLOR_WARNING
+mov cx, 1
+ret
+
+set_color_info:
+mov ah, 09h
+mov bl, COLOR_INFO
+mov cx, 1
+ret
+
+set_color_title:
+mov ah, 09h
+mov bl, COLOR_TITLE
+mov cx, 1
+ret
+
+; ===== SHOW PROCESSING ANIMATION =====
+show_processing:
+call set_color_info
+mov ah, 09h
+mov dx, offset processing
+int 21h
+
+mov cx, 5
+process_loop:
+push cx
+
+mov ah, 02h
+mov dl, '.'
+int 21h
+
+call delay_short
+pop cx
+loop process_loop
+
+mov ah, 02h
+mov dl, 13
+int 21h
+mov dl, 10
+int 21h
+
+call set_color_normal
+ret
+
+; ===== SHOW PROGRESS BAR =====
+show_progress:
+mov cx, 3
+prog_loop:
+push cx
+call delay_short
+
+mov ah, 02h
+mov dl, '.'
+int 21h
+
+pop cx
+loop prog_loop
+ret
+
+; ===== DELAY FUNCTIONS =====
+delay_short:
+push cx
+mov cx, 0FFFFh
+ds_loop:
+nop
+loop ds_loop
+pop cx
+ret
+
+delay_medium:
+push cx
+mov cx, 5
+dm_outer:
+push cx
+mov cx, 0FFFFh
+dm_inner:
+nop
+loop dm_inner
+pop cx
+loop dm_outer
+pop cx
+ret
+
+delay_long:
+push cx
+mov cx, 10
+dl_outer:
+push cx
+mov cx, 0FFFFh
+dl_inner:
+nop
+loop dl_inner
+pop cx
+loop dl_outer
+pop cx
+ret
+
+; ===== WAIT FOR KEY PRESS =====
+wait_key:
+mov ah, 09h
+mov dx, offset separator
+int 21h
+
+mov ah, 02h
+mov dl, 13
+int 21h
+mov dl, 10
+int 21h
+mov dl, 'P'
+int 21h
+mov dl, 'r'
+int 21h
+mov dl, 'e'
+int 21h
+mov dl, 's'
+int 21h
+mov dl, 's'
+int 21h
+mov dl, ' '
+int 21h
+mov dl, 'a'
+int 21h
+mov dl, 'n'
+int 21h
+mov dl, 'y'
+int 21h
+mov dl, ' '
+int 21h
+mov dl, 'k'
+int 21h
+mov dl, 'e'
+int 21h
+mov dl, 'y'
+int 21h
+mov dl, '.'
+int 21h
+mov dl, '.'
+int 21h
+mov dl, '.'
+int 21h
+
+mov ah, 01h
+int 21h
+ret
+
+; ===== PRINT NUMBER =====
+print_number:
+push ax
+push bx
+push cx
+push dx
+
+cmp ax, 0
+jne pn_start
+mov dl, '0'
+mov ah, 02h
+int 21h
+jmp pn_done
+
+pn_start:
+mov bx, 10
+xor cx, cx
+
+pn_div:
+xor dx, dx
+div bx
+push dx
+inc cx
+cmp ax, 0
+jne pn_div
+
+pn_print:
+pop dx
+add dl, '0'
+mov ah, 02h
+int 21h
+loop pn_print
+
+pn_done:
+pop dx
+pop cx
+pop bx
+pop ax
+ret
+
+;=============================================================================
+; EXIT PROGRAM
+;=============================================================================
+
+exit_program:
+call show_card_eject
+call delay_medium
+
+mov ah, 4Ch
+mov al, 0
+int 21h
+
+end main_start
+

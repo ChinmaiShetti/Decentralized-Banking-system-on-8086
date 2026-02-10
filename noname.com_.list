@@ -1,0 +1,1501 @@
+EMU8086 GENERATED LISTING. MACHINE CODE <- SOURCE.
+ 
+noname.com_ -- emu8086 assembler version: 4.08  
+ 
+[ 09-02-2026  --  21:53:37 ] 
+ 
+===================================================================================================
+[LINE]     LOC: MACHINE CODE                          SOURCE
+===================================================================================================
+ 
+[   1]        :                                       org 100h
+[   2]        :                                       
+[   3]        :                                       ;=============================================================================
+[   4]        :                                       ; ADVANCED SECURE ATM SYSTEM v2.0
+[   5]        :                                       ; Visual Enhancement + Security Layer
+[   6]        :                                       ; x86-16 Assembly (EMU8086)
+[   7]        :                                       ;
+[   8]        :                                       ; Features:
+[   9]        :                                       ; - Animated ATM Interface with Colors
+[  10]        :                                       ; - XOR Encryption for PINs
+[  11]        :                                       ; - 3-Attempt Lockout System
+[  12]        :                                       ; - Session Timeout Management
+[  13]        :                                       ; - Transaction Audit Log with Checksums
+[  14]        :                                       ; - ASCII Art Animations
+[  15]        :                                       ; - Progress Bars & Visual Feedback
+[  16]        :                                       ;=============================================================================
+[  17]        :                                       
+[  18]    0100: E9 E6 0A                              jmp main_start
+[  19]        :                                       
+[  20]        :                                       ;=============================================================================
+[  21]        :                                       ; DATA SECTION
+[  22]        :                                       ;=============================================================================
+[  23]        :                                       
+[  24]        :                                       ; ===== ACCOUNT DATA =====
+[  25]    0103: 00 00 00 00 00 00 00 00 00 00         balances        dw 5 dup(0)
+[  26]    010D: 00 00 00 00 00                        acc_status      db 5 dup(0)          ; 0=inactive, 1=active, 2=locked
+[  27]    0112: 00 00 00 00 00                        pins_encrypted  db 5 dup(0)          ; XOR encrypted PINs
+[  28]    0117: 00 00 00 00 00                        txn_count       db 5 dup(0)
+[  29]    011C: 4E 4E 4E 4E 4E                        last_txn        db 5 dup('N')
+[  30]    0121: 00 00 00 00 00                        failed_attempts db 5 dup(0)          ; Failed login attempts per account
+[  31]        :                                       
+[  32]        :                                       ; ===== TRANSACTION LOG =====
+[  33]    0126: 4E 4E 4E 4E 4E 4E 4E 4E 4E 4E 4E 4E   txn_type        db 25 dup('N')
+                4E 4E 4E 4E 4E 4E 4E 4E 4E 4E 4E 4E 
+                4E                                  
+[  34]    013F: 00 00 00 00 00 00 00 00 00 00 00 00   txn_amount      dw 25 dup(0)
+                00 00 00 00 00 00 00 00 00 00 00 00 
+                00 00 00 00 00 00 00 00 00 00 00 00 
+                00 00 00 00 00 00 00 00 00 00 00 00 
+                00 00                               
+[  35]    0171: 00 00 00 00 00 00 00 00 00 00 00 00   txn_checksum    db 25 dup(0)         ; Checksums for validation
+                00 00 00 00 00 00 00 00 00 00 00 00 
+                00                                  
+[  36]        :                                       
+[  37]        :                                       ; ===== SESSION DATA =====
+[  38]    018A: 00                                    curr_acc        db ?
+[  39]    018B: 00                                    temp_acc        db ?
+[  40]    018C: 00                                    choice_input    db ?
+[  41]    018D: 00                                    session_active  db 0                 ; 0=no session, 1=active session
+[  42]    018E: 00                                    idle_counter    db 0                 ; For timeout
+[  43]        :                                       
+[  44]        :                                       ; ===== ENCRYPTION KEY =====
+[  45]    018F: A5                                    xor_key         db 0A5h              ; Secret key for XOR encryption
+[  46]        :                                       
+[  47]        :                                       ; ===== SECURITY CONSTANTS =====
+[  48]        :                                       MAX_ATTEMPTS    equ 3
+[  49]    0190: 09                                    MASTER_PIN      db 9                 ; Admin PIN to unlock accounts
+[  50]        :                                       
+[  51]        :                                       ; ===== COLOR CONSTANTS =====
+[  52]        :                                       COLOR_NORMAL    equ 07h              ; Light gray on black
+[  53]        :                                       COLOR_SUCCESS   equ 0Ah              ; Light green
+[  54]        :                                       COLOR_ERROR     equ 0Ch              ; Light red
+[  55]        :                                       COLOR_WARNING   equ 0Eh              ; Yellow
+[  56]        :                                       COLOR_INFO      equ 0Bh              ; Cyan
+[  57]        :                                       COLOR_TITLE     equ 0Fh              ; White
+[  58]        :                                       
+[  59]        :                                       ;=============================================================================
+[  60]        :                                       ; MESSAGES - VISUAL INTERFACE
+[  61]        :                                       ;=============================================================================
+[  62]        :                                       
+[  63]        :                                       ; ===== BOOT ANIMATION =====
+[  64]    0191: 20 20 2B 2D 2D 2D 2D 2D 2D 2D 2D 2D   boot_msg1   db "  +----------------------------------------+",13,10
+                2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 
+                2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 
+                2D 2D 2D 2D 2D 2D 2D 2B 0D 0A       
+[  65]    01BF: 20 20 A6 20 20 20 20 20 20 20 20 20   db "  ¦                                        ¦",13,10
+                20 20 20 20 20 20 20 20 20 20 20 20 
+                20 20 20 20 20 20 20 20 20 20 20 20 
+                20 20 20 20 20 20 20 A6 0D 0A       
+[  66]    01ED: 20 20 A6 20 20 20 20 20 53 45 43 55   db "  ¦     SECURE ATM SYSTEM v2.0             ¦",13,10
+                52 45 20 41 54 4D 20 53 59 53 54 45 
+                4D 20 76 32 2E 30 20 20 20 20 20 20 
+                20 20 20 20 20 20 20 A6 0D 0A       
+[  67]    021B: 20 20 A6 20 20 20 20 20 49 6E 69 74   db "  ¦     Initializing...                    ¦",13,10
+                69 61 6C 69 7A 69 6E 67 2E 2E 2E 20 
+                20 20 20 20 20 20 20 20 20 20 20 20 
+                20 20 20 20 20 20 20 A6 0D 0A       
+[  68]    0249: 20 20 A6 20 20 20 20 20 20 20 20 20   db "  ¦                                        ¦",13,10
+                20 20 20 20 20 20 20 20 20 20 20 20 
+                20 20 20 20 20 20 20 20 20 20 20 20 
+                20 20 20 20 20 20 20 A6 0D 0A       
+[  69]    0277: 20 20 2B 2D 2D 2D 2D 2D 2D 2D 2D 2D   db "  +----------------------------------------+",13,10,"$"
+                2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 
+                2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 
+                2D 2D 2D 2D 2D 2D 2D 2B 0D 0A 24    
+[  70]        :                                       
+[  71]    02A6: 20 20 5B FE 5D 20 43 68 65 63 6B 69   boot_check1 db "  [",0FEh,"] Checking system integrity...$"
+                6E 67 20 73 79 73 74 65 6D 20 69 6E 
+                74 65 67 72 69 74 79 2E 2E 2E 24    
+[  72]    02C9: 20 20 5B FE 5D 20 4C 6F 61 64 69 6E   boot_check2 db "  [",0FEh,"] Loading security modules...$"
+                67 20 73 65 63 75 72 69 74 79 20 6D 
+                6F 64 75 6C 65 73 2E 2E 2E 24       
+[  73]    02EB: 20 20 5B FE 5D 20 49 6E 69 74 69 61   boot_check3 db "  [",0FEh,"] Initializing encryption...$"
+                6C 69 7A 69 6E 67 20 65 6E 63 72 79 
+                70 74 69 6F 6E 2E 2E 2E 24          
+[  74]    030C: 20 20 5B FE 5D 20 53 79 73 74 65 6D   boot_check4 db "  [",0FEh,"] System ready!$"
+                20 72 65 61 64 79 21 24             
+[  75]    0320: 20 4F 4B 0D 0A 24                     boot_ok     db " OK",13,10,"$"
+[  76]        :                                       
+[  77]        :                                       ; ===== CARD ANIMATION =====
+[  78]    0326: 0D 0A                                 card_insert db 13,10
+[  79]    0328: 20 20 2B 2D 2D 2D 2D 2D 2D 2D 2D 2D   db "  +-------------------------+",13,10
+                2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 
+                2D 2D 2D 2D 2B 0D 0A                
+[  80]    0347: 20 20 A6 20 A6 A6 A6 A6 A6 A6 A6 A6   db "  ¦ ¦¦¦¦¦¦¦¦¦¦¦¦¦¦¦¦¦¦¦¦¦  ¦",13,10
+                A6 A6 A6 A6 A6 A6 A6 A6 A6 A6 A6 A6 
+                A6 20 20 A6 0D 0A                   
+[  81]    0365: 20 20 A6 20 A6 20 20 42 41 4E 4B 20   db "  ¦ ¦  BANK CARD  ¦  VISA  ¦",13,10
+                43 41 52 44 20 20 A6 20 20 56 49 53 
+                41 20 20 A6 0D 0A                   
+[  82]    0383: 20 20 A6 20 A6 A6 A6 A6 A6 A6 A6 A6   db "  ¦ ¦¦¦¦¦¦¦¦¦¦¦¦¦¦¦¦¦¦¦¦¦  ¦",13,10
+                A6 A6 A6 A6 A6 A6 A6 A6 A6 A6 A6 A6 
+                A6 20 20 A6 0D 0A                   
+[  83]    03A1: 20 20 2B 2D 2D 2D 2D 2D 2D 2D 2D 2D   db "  +-------------------------+",13,10
+                2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 
+                2D 2D 2D 2D 2B 0D 0A                
+[  84]    03C0: 20 20 20 20 20 20 20 3E 3E 3E 20 43   db "       >>> CARD INSERTED <<<",13,10,"$"
+                41 52 44 20 49 4E 53 45 52 54 45 44 
+                20 3C 3C 3C 0D 0A 24                
+[  85]        :                                       
+[  86]    03DF: 0D 0A                                 card_eject  db 13,10
+[  87]    03E1: 20 20 20 20 20 20 20 3C 3C 3C 20 45   db "       <<< EJECTING CARD >>>",13,10
+                4A 45 43 54 49 4E 47 20 43 41 52 44 
+                20 3E 3E 3E 0D 0A                   
+[  88]    03FF: 20 20 2B 2D 2D 2D 2D 2D 2D 2D 2D 2D   db "  +-------------------------+",13,10
+                2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 
+                2D 2D 2D 2D 2B 0D 0A                
+[  89]    041E: 20 20 A6 20 20 20 20 20 20 20 20 20   db "  ¦                         ¦",13,10
+                20 20 20 20 20 20 20 20 20 20 20 20 
+                20 20 20 20 A6 0D 0A                
+[  90]    043D: 20 20 A6 20 20 20 20 20 54 48 41 4E   db "  ¦     THANK YOU!          ¦",13,10
+                4B 20 59 4F 55 21 20 20 20 20 20 20 
+                20 20 20 20 A6 0D 0A                
+[  91]    045C: 20 20 A6 20 20 20 20 20 20 20 20 20   db "  ¦                         ¦",13,10
+                20 20 20 20 20 20 20 20 20 20 20 20 
+                20 20 20 20 A6 0D 0A                
+[  92]    047B: 20 20 2B 2D 2D 2D 2D 2D 2D 2D 2D 2D   db "  +-------------------------+",13,10,"$"
+                2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 
+                2D 2D 2D 2D 2B 0D 0A 24             
+[  93]        :                                       
+[  94]        :                                       ; ===== MAIN MENU =====
+[  95]    049B: 0D 0A                                 menu_header db 13,10
+[  96]    049D: 20 20 2B 2D 2D 2D 2D 2D 2D 2D 2D 2D   db "  +----------------------------------------+",13,10
+                2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 
+                2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 
+                2D 2D 2D 2D 2D 2D 2D 2B 0D 0A       
+[  97]    04CB: 20 20 A6 20 20 20 20 20 20 20 20 20   db "  ¦         MAIN BANKING MENU              ¦",13,10
+                4D 41 49 4E 20 42 41 4E 4B 49 4E 47 
+                20 4D 45 4E 55 20 20 20 20 20 20 20 
+                20 20 20 20 20 20 20 A6 0D 0A       
+[  98]    04F9: 20 20 A6 2D 2D 2D 2D 2D 2D 2D 2D 2D   db "  ¦----------------------------------------¦",13,10,"$"
+                2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 
+                2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 
+                2D 2D 2D 2D 2D 2D 2D A6 0D 0A 24    
+[  99]        :                                       
+[ 100]    0528: 20 20 A6 20 20 31 2E 20 43 72 65 61   menu_options db "  ¦  1. Create Account                     ¦",13,10
+                74 65 20 41 63 63 6F 75 6E 74 20 20 
+                20 20 20 20 20 20 20 20 20 20 20 20 
+                20 20 20 20 20 20 20 A6 0D 0A       
+[ 101]    0556: 20 20 A6 20 20 32 2E 20 44 65 70 6F   db "  ¦  2. Deposit Money                      ¦",13,10
+                73 69 74 20 4D 6F 6E 65 79 20 20 20 
+                20 20 20 20 20 20 20 20 20 20 20 20 
+                20 20 20 20 20 20 20 A6 0D 0A       
+[ 102]    0584: 20 20 A6 20 20 33 2E 20 57 69 74 68   db "  ¦  3. Withdraw Money                     ¦",13,10
+                64 72 61 77 20 4D 6F 6E 65 79 20 20 
+                20 20 20 20 20 20 20 20 20 20 20 20 
+                20 20 20 20 20 20 20 A6 0D 0A       
+[ 103]    05B2: 20 20 A6 20 20 34 2E 20 43 68 65 63   db "  ¦  4. Check Balance                      ¦",13,10
+                6B 20 42 61 6C 61 6E 63 65 20 20 20 
+                20 20 20 20 20 20 20 20 20 20 20 20 
+                20 20 20 20 20 20 20 A6 0D 0A       
+[ 104]    05E0: 20 20 A6 20 20 35 2E 20 54 72 61 6E   db "  ¦  5. Transfer Funds                     ¦",13,10
+                73 66 65 72 20 46 75 6E 64 73 20 20 
+                20 20 20 20 20 20 20 20 20 20 20 20 
+                20 20 20 20 20 20 20 A6 0D 0A       
+[ 105]    060E: 20 20 A6 20 20 36 2E 20 54 72 61 6E   db "  ¦  6. Transaction History                ¦",13,10
+                73 61 63 74 69 6F 6E 20 48 69 73 74 
+                6F 72 79 20 20 20 20 20 20 20 20 20 
+                20 20 20 20 20 20 20 A6 0D 0A       
+[ 106]    063C: 20 20 A6 20 20 37 2E 20 43 68 61 6E   db "  ¦  7. Change PIN                         ¦",13,10
+                67 65 20 50 49 4E 20 20 20 20 20 20 
+                20 20 20 20 20 20 20 20 20 20 20 20 
+                20 20 20 20 20 20 20 A6 0D 0A       
+[ 107]    066A: 20 20 A6 20 20 38 2E 20 53 65 63 75   db "  ¦  8. Security Status                    ¦",13,10
+                72 69 74 79 20 53 74 61 74 75 73 20 
+                20 20 20 20 20 20 20 20 20 20 20 20 
+                20 20 20 20 20 20 20 A6 0D 0A       
+[ 108]    0698: 20 20 A6 20 20 39 2E 20 56 69 65 77   db "  ¦  9. View All Accounts                  ¦",13,10
+                20 41 6C 6C 20 41 63 63 6F 75 6E 74 
+                73 20 20 20 20 20 20 20 20 20 20 20 
+                20 20 20 20 20 20 20 A6 0D 0A       
+[ 109]    06C6: 20 20 A6 20 20 41 2E 20 55 6E 6C 6F   db "  ¦  A. Unlock Account (Admin)             ¦",13,10
+                63 6B 20 41 63 63 6F 75 6E 74 20 28 
+                41 64 6D 69 6E 29 20 20 20 20 20 20 
+                20 20 20 20 20 20 20 A6 0D 0A       
+[ 110]    06F4: 20 20 A6 20 20 42 2E 20 41 75 64 69   db "  ¦  B. Audit Log                          ¦",13,10
+                74 20 4C 6F 67 20 20 20 20 20 20 20 
+                20 20 20 20 20 20 20 20 20 20 20 20 
+                20 20 20 20 20 20 20 A6 0D 0A       
+[ 111]    0722: 20 20 A6 20 20 43 2E 20 45 78 69 74   db "  ¦  C. Exit & Logout                      ¦",13,10
+                20 26 20 4C 6F 67 6F 75 74 20 20 20 
+                20 20 20 20 20 20 20 20 20 20 20 20 
+                20 20 20 20 20 20 20 A6 0D 0A       
+[ 112]    0750: 20 20 2B 2D 2D 2D 2D 2D 2D 2D 2D 2D   db "  +----------------------------------------+",13,10,"$"
+                2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 
+                2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 
+                2D 2D 2D 2D 2D 2D 2D 2B 0D 0A 24    
+[ 113]        :                                       
+[ 114]    077F: 0D 0A 20 20 3F 20 59 6F 75 72 20 63   menu_prompt db 13,10,"  ? Your choice: $"
+                68 6F 69 63 65 3A 20 24             
+[ 115]        :                                       
+[ 116]        :                                       ; ===== PROMPTS =====
+[ 117]    0793: 0D 0A 20 20 45 6E 74 65 72 20 61 63   acc_sel_msg     db 13,10,"  Enter account number (0-4): $"
+                63 6F 75 6E 74 20 6E 75 6D 62 65 72 
+                20 28 30 2D 34 29 3A 20 24          
+[ 118]    07B4: 0D 0A 20 20 53 65 74 20 73 65 63 75   pin_msg         db 13,10,"  Set secure PIN (0-9): $"
+                72 65 20 50 49 4E 20 28 30 2D 39 29 
+                3A 20 24                            
+[ 119]    07CF: 0D 0A 20 20 45 6E 74 65 72 20 50 49   pin_check       db 13,10,"  Enter PIN: $"
+                4E 3A 20 24                         
+[ 120]    07DF: 0D 0A 20 20 43 6F 6E 66 69 72 6D 20   pin_confirm     db 13,10,"  Confirm PIN: $"
+                50 49 4E 3A 20 24                   
+[ 121]    07F1: 0D 0A 20 20 45 6E 74 65 72 20 6E 65   new_pin_msg     db 13,10,"  Enter new PIN (0-9): $"
+                77 20 50 49 4E 20 28 30 2D 39 29 3A 
+                20 24                               
+[ 122]        :                                       
+[ 123]        :                                       ; ===== SUCCESS MESSAGES =====
+[ 124]    080B: 0D 0A 20 20 3F 20 41 63 63 6F 75 6E   acc_created     db 13,10,"  ? Account created successfully!",13,10,"$"
+                74 20 63 72 65 61 74 65 64 20 73 75 
+                63 63 65 73 73 66 75 6C 6C 79 21 0D 
+                0A 24                               
+[ 125]    0831: 0D 0A 20 20 3F 20 44 65 70 6F 73 69   dep_success     db 13,10,"  ? Deposit completed!",13,10,"$"
+                74 20 63 6F 6D 70 6C 65 74 65 64 21 
+                0D 0A 24                            
+[ 126]    084C: 0D 0A 20 20 3F 20 57 69 74 68 64 72   wit_success     db 13,10,"  ? Withdrawal successful!",13,10,"$"
+                61 77 61 6C 20 73 75 63 63 65 73 73 
+                66 75 6C 21 0D 0A 24                
+[ 127]    086B: 0D 0A 20 20 3F 20 54 72 61 6E 73 66   transfer_ok     db 13,10,"  ? Transfer completed!",13,10,"$"
+                65 72 20 63 6F 6D 70 6C 65 74 65 64 
+                21 0D 0A 24                         
+[ 128]    0887: 0D 0A 20 20 3F 20 50 49 4E 20 63 68   pin_changed     db 13,10,"  ? PIN changed successfully!",13,10,"$"
+                61 6E 67 65 64 20 73 75 63 63 65 73 
+                73 66 75 6C 6C 79 21 0D 0A 24       
+[ 129]    08A9: 0D 0A 20 20 3F 20 41 63 63 6F 75 6E   unlock_ok       db 13,10,"  ? Account unlocked!",13,10,"$"
+                74 20 75 6E 6C 6F 63 6B 65 64 21 0D 
+                0A 24                               
+[ 130]        :                                       
+[ 131]        :                                       ; ===== ERROR MESSAGES =====
+[ 132]    08C3: 0D 0A 20 20 3F 20 49 6E 76 61 6C 69   inv_choice      db 13,10,"  ? Invalid choice!",13,10,"$"
+                64 20 63 68 6F 69 63 65 21 0D 0A 24 
+                                                    
+[ 133]    08DB: 0D 0A 20 20 3F 20 49 6E 76 61 6C 69   inv_acc         db 13,10,"  ? Invalid account number!",13,10,"$"
+                64 20 61 63 63 6F 75 6E 74 20 6E 75 
+                6D 62 65 72 21 0D 0A 24             
+[ 134]    08FB: 0D 0A 20 20 3F 20 41 63 63 6F 75 6E   no_acc          db 13,10,"  ? Account does not exist!",13,10,"$"
+                74 20 64 6F 65 73 20 6E 6F 74 20 65 
+                78 69 73 74 21 0D 0A 24             
+[ 135]    091B: 0D 0A 20 20 3F 20 41 63 63 6F 75 6E   acc_exists      db 13,10,"  ? Account already exists!",13,10,"$"
+                74 20 61 6C 72 65 61 64 79 20 65 78 
+                69 73 74 73 21 0D 0A 24             
+[ 136]    093B: 0D 0A 20 20 3F 20 49 6E 76 61 6C 69   pin_err         db 13,10,"  ? Invalid PIN!",13,10,"$"
+                64 20 50 49 4E 21 0D 0A 24          
+[ 137]    0950: 0D 0A 20 20 3F 20 50 49 4E 73 20 64   pin_mismatch    db 13,10,"  ? PINs do not match!",13,10,"$"
+                6F 20 6E 6F 74 20 6D 61 74 63 68 21 
+                0D 0A 24                            
+[ 138]    096B: 0D 0A 20 20 3F 20 49 6E 73 75 66 66   insufficient    db 13,10,"  ? Insufficient balance!",13,10,"$"
+                69 63 69 65 6E 74 20 62 61 6C 61 6E 
+                63 65 21 0D 0A 24                   
+[ 139]    0989: 0D 0A 20 20 3F 20 43 61 6E 6E 6F 74   same_acc_err    db 13,10,"  ? Cannot transfer to same account!",13,10,"$"
+                20 74 72 61 6E 73 66 65 72 20 74 6F 
+                20 73 61 6D 65 20 61 63 63 6F 75 6E 
+                74 21 0D 0A 24                      
+[ 140]    09B2: 0D 0A 20 20 3F 20 41 43 43 4F 55 4E   acc_locked_msg  db 13,10,"  ? ACCOUNT LOCKED! Contact admin.",13,10,"$"
+                54 20 4C 4F 43 4B 45 44 21 20 43 6F 
+                6E 74 61 63 74 20 61 64 6D 69 6E 2E 
+                0D 0A 24                            
+[ 141]        :                                       
+[ 142]        :                                       ; ===== SECURITY MESSAGES =====
+[ 143]    09D9: 0D 0A 20 20 3F 20 57 41 52 4E 49 4E   attempt_warn    db 13,10,"  ? WARNING: Incorrect PIN! Attempts left: $"
+                47 3A 20 49 6E 63 6F 72 72 65 63 74 
+                20 50 49 4E 21 20 41 74 74 65 6D 70 
+                74 73 20 6C 65 66 74 3A 20 24       
+[ 144]    0A07: 0D 0A 20 20 3F 20 53 45 43 55 52 49   lockout_msg     db 13,10,"  ? SECURITY ALERT: Account locked after 3 failed attempts!",13,10,"$"
+                54 59 20 41 4C 45 52 54 3A 20 41 63 
+                63 6F 75 6E 74 20 6C 6F 63 6B 65 64 
+                20 61 66 74 65 72 20 33 20 66 61 69 
+                6C 65 64 20 61 74 74 65 6D 70 74 73 
+                21 0D 0A 24                         
+[ 145]    0A47: 0D 0A 20 20 3F 20 53 65 73 73 69 6F   timeout_msg     db 13,10,"  ? Session timeout! Logging out...",13,10,"$"
+                6E 20 74 69 6D 65 6F 75 74 21 20 4C 
+                6F 67 67 69 6E 67 20 6F 75 74 2E 2E 
+                2E 0D 0A 24                         
+[ 146]    0A6F: 0D 0A 20 20 45 6E 74 65 72 20 61 64   admin_prompt    db 13,10,"  Enter admin master PIN: $"
+                6D 69 6E 20 6D 61 73 74 65 72 20 50 
+                49 4E 3A 20 24                      
+[ 147]        :                                       
+[ 148]        :                                       ; ===== INFO MESSAGES =====
+[ 149]    0A8C: 0D 0A 20 20 50 72 6F 63 65 73 73 69   processing      db 13,10,"  Processing",13,10,"$"
+                6E 67 0D 0A 24                      
+[ 150]    0A9D: 0D 0A 20 20 42 61 6C 61 6E 63 65 3A   bal_msg         db 13,10,"  Balance: Rs.$"
+                20 52 73 2E 24                      
+[ 151]    0AAE: 0D 0A 20 20 54 6F 74 61 6C 20 54 72   txn_msg         db 13,10,"  Total Transactions: $"
+                61 6E 73 61 63 74 69 6F 6E 73 3A 20 
+                24                                  
+[ 152]    0AC7: 0D 0A 20 20 4C 61 73 74 20 54 72 61   last_txn_msg    db 13,10,"  Last Transaction: $"
+                6E 73 61 63 74 69 6F 6E 3A 20 24    
+[ 153]    0ADE: 0D 0A 20 20 53 65 63 75 72 69 74 79   sec_level       db 13,10,"  Security Level: $"
+                20 4C 65 76 65 6C 3A 20 24          
+[ 154]    0AF3: 41 43 54 49 56 45 24                  status_active   db "ACTIVE$"
+[ 155]    0AFA: 4C 4F 43 4B 45 44 24                  status_locked   db "LOCKED$"
+[ 156]    0B01: 49 4E 41 43 54 49 56 45 24            status_inactive db "INACTIVE$"
+[ 157]        :                                       
+[ 158]        :                                       ; ===== TRANSACTION PROMPTS =====
+[ 159]    0B0A: 0D 0A 20 20 53 65 6C 65 63 74 20 64   dep_type        db 13,10,"  Select denomination:",13,10
+                65 6E 6F 6D 69 6E 61 74 69 6F 6E 3A 
+                0D 0A                               
+[ 160]    0B24: 20 20 31 2E 20 52 65 20 31 20 20 20   db "  1. Re 1   2. Re 10   3. Re 100",13,10
+                32 2E 20 52 65 20 31 30 20 20 20 33 
+                2E 20 52 65 20 31 30 30 0D 0A       
+[ 161]    0B46: 20 20 3F 20 43 68 6F 69 63 65 3A 20   db "  ? Choice: $"
+                24                                  
+[ 162]    0B53: 0D 0A 20 20 4E 75 6D 62 65 72 20 6F   dep_notes       db 13,10,"  Number of notes (0-9): $"
+                66 20 6E 6F 74 65 73 20 28 30 2D 39 
+                29 3A 20 24                         
+[ 163]    0B6F: 0D 0A 20 20 52 65 63 69 70 69 65 6E   transfer_prompt db 13,10,"  Recipient account (0-4): $"
+                74 20 61 63 63 6F 75 6E 74 20 28 30 
+                2D 34 29 3A 20 24                   
+[ 164]    0B8D: 0D 0A 20 20 41 6D 6F 75 6E 74 20 74   transfer_amt    db 13,10,"  Amount to transfer: $"
+                6F 20 74 72 61 6E 73 66 65 72 3A 20 
+                24                                  
+[ 165]        :                                       
+[ 166]        :                                       ; ===== VISUAL ELEMENTS =====
+[ 167]    0BA6: 20 20 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D   separator       db "  ----------------------------------------",13,10,"$"
+                2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 
+                2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 2D 
+                2D 2D 2D 2D 2D 2D 0D 0A 24          
+[ 168]    0BD3: 20 20 5B 20 20 20 20 20 20 20 20 20   progress_bar    db "  [          ] 0%",13,10,"$"
+                20 5D 20 30 25 0D 0A 24             
+[ 169]    0BE7: 2E 24                                 dot_char        db ".$"
+[ 170]        :                                       
+[ 171]        :                                       ;=============================================================================
+[ 172]        :                                       ; MAIN PROGRAM START
+[ 173]        :                                       ;=============================================================================
+[ 174]        :                                       
+[ 175]    0BE9:                                       main_start:
+[ 176]        :                                       ; Initialize segments
+[ 177]    0BE9: 8C C8                                 mov ax, cs
+[ 178]    0BEB: 8E D8                                 mov ds, ax
+[ 179]    0BED: 8E C0                                 mov es, ax
+[ 180]        :                                       
+[ 181]        :                                       ; Clear screen and show boot animation
+[ 182]    0BEF: E8 B6 06                              call clear_screen
+[ 183]    0BF2: E8 0E 00                              call boot_sequence
+[ 184]        :                                       
+[ 185]        :                                       ; Main ATM loop
+[ 186]    0BF5:                                       main_loop:
+[ 187]    0BF5: E8 B0 06                              call clear_screen
+[ 188]    0BF8: E8 78 00                              call show_card_insert
+[ 189]    0BFB: E8 2C 07                              call delay_short
+[ 190]    0BFE: E8 94 00                              call main_menu
+[ 191]    0C01: EB F2                                 jmp main_loop
+[ 192]        :                                       
+[ 193]        :                                       ;=============================================================================
+[ 194]        :                                       ; CORE FUNCTIONS
+[ 195]        :                                       ;=============================================================================
+[ 196]        :                                       
+[ 197]        :                                       ; ===== BOOT SEQUENCE =====
+[ 198]    0C03:                                       boot_sequence:
+[ 199]    0C03: E8 E3 06                              call set_color_title
+[ 200]    0C06: B4 09                                 mov ah, 09h
+[ 201]    0C08: BA 91 01                              mov dx, offset boot_msg1
+[ 202]    0C0B: CD 21                                 int 21h
+[ 203]        :                                       
+[ 204]    0C0D: E8 D1 06                              call set_color_info
+[ 205]    0C10: E8 20 07                              call delay_medium
+[ 206]        :                                       
+[ 207]    0C13: B4 09                                 mov ah, 09h
+[ 208]    0C15: BA A6 02                              mov dx, offset boot_check1
+[ 209]    0C18: CD 21                                 int 21h
+[ 210]    0C1A: E8 FC 06                              call show_progress
+[ 211]    0C1D: E8 A9 06                              call set_color_success
+[ 212]    0C20: B4 09                                 mov ah, 09h
+[ 213]    0C22: BA 20 03                              mov dx, offset boot_ok
+[ 214]    0C25: CD 21                                 int 21h
+[ 215]        :                                       
+[ 216]    0C27: E8 B7 06                              call set_color_info
+[ 217]    0C2A: B4 09                                 mov ah, 09h
+[ 218]    0C2C: BA C9 02                              mov dx, offset boot_check2
+[ 219]    0C2F: CD 21                                 int 21h
+[ 220]    0C31: E8 E5 06                              call show_progress
+[ 221]    0C34: E8 92 06                              call set_color_success
+[ 222]    0C37: B4 09                                 mov ah, 09h
+[ 223]    0C39: BA 20 03                              mov dx, offset boot_ok
+[ 224]    0C3C: CD 21                                 int 21h
+[ 225]        :                                       
+[ 226]    0C3E: E8 A0 06                              call set_color_info
+[ 227]    0C41: B4 09                                 mov ah, 09h
+[ 228]    0C43: BA EB 02                              mov dx, offset boot_check3
+[ 229]    0C46: CD 21                                 int 21h
+[ 230]    0C48: E8 CE 06                              call show_progress
+[ 231]    0C4B: E8 7B 06                              call set_color_success
+[ 232]    0C4E: B4 09                                 mov ah, 09h
+[ 233]    0C50: BA 20 03                              mov dx, offset boot_ok
+[ 234]    0C53: CD 21                                 int 21h
+[ 235]        :                                       
+[ 236]    0C55: E8 89 06                              call set_color_info
+[ 237]    0C58: B4 09                                 mov ah, 09h
+[ 238]    0C5A: BA 0C 03                              mov dx, offset boot_check4
+[ 239]    0C5D: CD 21                                 int 21h
+[ 240]    0C5F: E8 D1 06                              call delay_medium
+[ 241]    0C62: E8 64 06                              call set_color_success
+[ 242]    0C65: B4 09                                 mov ah, 09h
+[ 243]    0C67: BA 20 03                              mov dx, offset boot_ok
+[ 244]    0C6A: CD 21                                 int 21h
+[ 245]        :                                       
+[ 246]    0C6C: E8 52 06                              call set_color_normal
+[ 247]    0C6F: E8 D1 06                              call delay_long
+[ 248]    0C72: C3                                    ret
+[ 249]        :                                       
+[ 250]        :                                       ; ===== SHOW CARD INSERT ANIMATION =====
+[ 251]    0C73:                                       show_card_insert:
+[ 252]    0C73: E8 6B 06                              call set_color_info
+[ 253]    0C76: B4 09                                 mov ah, 09h
+[ 254]    0C78: BA 26 03                              mov dx, offset card_insert
+[ 255]    0C7B: CD 21                                 int 21h
+[ 256]    0C7D: E8 41 06                              call set_color_normal
+[ 257]    0C80: E8 B0 06                              call delay_medium
+[ 258]    0C83: C3                                    ret
+[ 259]        :                                       
+[ 260]        :                                       ; ===== SHOW CARD EJECT ANIMATION =====
+[ 261]    0C84:                                       show_card_eject:
+[ 262]    0C84: E8 52 06                              call set_color_warning
+[ 263]    0C87: B4 09                                 mov ah, 09h
+[ 264]    0C89: BA DF 03                              mov dx, offset card_eject
+[ 265]    0C8C: CD 21                                 int 21h
+[ 266]    0C8E: E8 30 06                              call set_color_normal
+[ 267]    0C91: E8 9F 06                              call delay_medium
+[ 268]    0C94: C3                                    ret
+[ 269]        :                                       
+[ 270]        :                                       ; ===== MAIN MENU =====
+[ 271]    0C95:                                       main_menu:
+[ 272]    0C95: E8 51 06                              call set_color_title
+[ 273]    0C98: B4 09                                 mov ah, 09h
+[ 274]    0C9A: BA 9B 04                              mov dx, offset menu_header
+[ 275]    0C9D: CD 21                                 int 21h
+[ 276]        :                                       
+[ 277]    0C9F: E8 1F 06                              call set_color_normal
+[ 278]    0CA2: B4 09                                 mov ah, 09h
+[ 279]    0CA4: BA 28 05                              mov dx, offset menu_options
+[ 280]    0CA7: CD 21                                 int 21h
+[ 281]        :                                       
+[ 282]    0CA9: B4 09                                 mov ah, 09h
+[ 283]    0CAB: BA 7F 07                              mov dx, offset menu_prompt
+[ 284]    0CAE: CD 21                                 int 21h
+[ 285]        :                                       
+[ 286]        :                                       ; Get choice
+[ 287]    0CB0: B4 01                                 mov ah, 01h
+[ 288]    0CB2: CD 21                                 int 21h
+[ 289]    0CB4: A2 8C 01                              mov choice_input, al
+[ 290]        :                                       
+[ 291]        :                                       ; Process choice
+[ 292]    0CB7: 80 3E 8C 01 31                        cmp choice_input, '1'
+[ 293]    0CBC: 75 03 E9 9D 00                        je create_account
+[ 294]    0CC1: 80 3E 8C 01 32                        cmp choice_input, '2'
+[ 295]    0CC6: 75 03 E9 18 02                        je deposit
+[ 296]    0CCB: 80 3E 8C 01 33                        cmp choice_input, '3'
+[ 297]    0CD0: 75 03 E9 81 02                        je withdraw
+[ 298]    0CD5: 80 3E 8C 01 34                        cmp choice_input, '4'
+[ 299]    0CDA: 75 03 E9 01 03                        je check_balance
+[ 300]    0CDF: 80 3E 8C 01 35                        cmp choice_input, '5'
+[ 301]    0CE4: 75 03 E9 49 03                        je transfer_funds
+[ 302]    0CE9: 80 3E 8C 01 36                        cmp choice_input, '6'
+[ 303]    0CEE: 75 03 E9 1D 05                        je transaction_history
+[ 304]    0CF3: 80 3E 8C 01 37                        cmp choice_input, '7'
+[ 305]    0CF8: 75 03 E9 D9 03                        je change_pin
+[ 306]    0CFD: 80 3E 8C 01 38                        cmp choice_input, '8'
+[ 307]    0D02: 75 03 E9 36 04                        je security_status
+[ 308]    0D07: 80 3E 8C 01 39                        cmp choice_input, '9'
+[ 309]    0D0C: 75 03 E9 16 05                        je view_all_accounts
+[ 310]        :                                       
+[ 311]    0D11: 80 3E 8C 01 41                        cmp choice_input, 'A'
+[ 312]    0D16: 75 03 E9 76 04                        je unlock_account
+[ 313]    0D1B: 80 3E 8C 01 61                        cmp choice_input, 'a'
+[ 314]    0D20: 75 03 E9 6C 04                        je unlock_account
+[ 315]        :                                       
+[ 316]    0D25: 80 3E 8C 01 42                        cmp choice_input, 'B'
+[ 317]    0D2A: 75 03 E9 A2 04                        je audit_log
+[ 318]    0D2F: 80 3E 8C 01 62                        cmp choice_input, 'b'
+[ 319]    0D34: 75 03 E9 98 04                        je audit_log
+[ 320]        :                                       
+[ 321]    0D39: 80 3E 8C 01 43                        cmp choice_input, 'C'
+[ 322]    0D3E: 75 03 E9 96 06                        je exit_program
+[ 323]    0D43: 80 3E 8C 01 63                        cmp choice_input, 'c'
+[ 324]    0D48: 75 03 E9 8C 06                        je exit_program
+[ 325]        :                                       
+[ 326]        :                                       ; Invalid choice
+[ 327]    0D4D: E8 81 05                              call set_color_error
+[ 328]    0D50: B4 09                                 mov ah, 09h
+[ 329]    0D52: BA C3 08                              mov dx, offset inv_choice
+[ 330]    0D55: CD 21                                 int 21h
+[ 331]    0D57: E8 67 05                              call set_color_normal
+[ 332]    0D5A: E8 F6 05                              call wait_key
+[ 333]    0D5D: C3                                    ret
+[ 334]        :                                       
+[ 335]        :                                       ;=============================================================================
+[ 336]        :                                       ; ACCOUNT OPERATIONS
+[ 337]        :                                       ;=============================================================================
+[ 338]        :                                       
+[ 339]        :                                       ; ===== CREATE ACCOUNT =====
+[ 340]    0D5E:                                       create_account:
+[ 341]    0D5E: E8 92 00                              call select_account
+[ 342]        :                                       
+[ 343]        :                                       ; Check if account already exists
+[ 344]    0D61: 33 DB                                 xor bx, bx
+[ 345]    0D63: 8A 1E 8A 01                           mov bl, curr_acc
+[ 346]    0D67: 80 BF 0D 01 00                        cmp acc_status[bx], 0
+[ 347]    0D6C: 75 74                                 jne account_exists_error
+[ 348]        :                                       
+[ 349]        :                                       ; Set account as active
+[ 350]    0D6E: C6 87 0D 01 01                        mov acc_status[bx], 1
+[ 351]    0D73: C6 87 17 01 00                        mov txn_count[bx], 0
+[ 352]    0D78: C6 87 1C 01 43                        mov last_txn[bx], 'C'
+[ 353]    0D7D: C6 87 21 01 00                        mov failed_attempts[bx], 0
+[ 354]        :                                       
+[ 355]        :                                       ; Initialize balance
+[ 356]    0D82: 33 DB                                 xor bx, bx
+[ 357]    0D84: 8A 1E 8A 01                           mov bl, curr_acc
+[ 358]    0D88: D1 E3                                 shl bx, 1
+[ 359]    0D8A: C7 87 03 01 00 00                     mov word ptr balances[bx], 0
+[ 360]        :                                       
+[ 361]        :                                       ; Get and encrypt PIN
+[ 362]    0D90: E8 46 05                              call set_color_warning
+[ 363]    0D93: B4 09                                 mov ah, 09h
+[ 364]    0D95: BA B4 07                              mov dx, offset pin_msg
+[ 365]    0D98: CD 21                                 int 21h
+[ 366]    0D9A: E8 24 05                              call set_color_normal
+[ 367]        :                                       
+[ 368]    0D9D: B4 01                                 mov ah, 01h
+[ 369]    0D9F: CD 21                                 int 21h
+[ 370]    0DA1: 2C 30                                 sub al, '0'
+[ 371]    0DA3: 3C 09                                 cmp al, 9
+[ 372]    0DA5: 77 B7                                 ja create_account
+[ 373]        :                                       
+[ 374]        :                                       ; Encrypt PIN with XOR
+[ 375]    0DA7: 8A D8                                 mov bl, al
+[ 376]    0DA9: 32 1E 8F 01                           xor bl, xor_key
+[ 377]        :                                       
+[ 378]    0DAD: 33 DB                                 xor bx, bx
+[ 379]    0DAF: 8A 1E 8A 01                           mov bl, curr_acc
+[ 380]    0DB3: 8A C3                                 mov al, bl
+[ 381]    0DB5: 32 DB                                 xor bl, bl
+[ 382]    0DB7: 8A 1E 8A 01                           mov bl, curr_acc
+[ 383]        :                                       
+[ 384]        :                                       ; Store encrypted PIN
+[ 385]    0DBB: 50                                    push ax
+[ 386]    0DBC: 8A C3                                 mov al, bl
+[ 387]    0DBE: 32 E4                                 xor ah, ah
+[ 388]    0DC0: 58                                    pop ax
+[ 389]        :                                       
+[ 390]    0DC1: 8A 1E 8A 01                           mov bl, curr_acc
+[ 391]    0DC5: B7 00                                 mov bh, 0
+[ 392]    0DC7: 8A C8                                 mov cl, al
+[ 393]    0DC9: 32 0E 8F 01                           xor cl, xor_key
+[ 394]    0DCD: 88 8F 12 01                           mov pins_encrypted[bx], cl
+[ 395]        :                                       
+[ 396]        :                                       ; Success message
+[ 397]    0DD1: E8 F5 04                              call set_color_success
+[ 398]    0DD4: B4 09                                 mov ah, 09h
+[ 399]    0DD6: BA 0B 08                              mov dx, offset acc_created
+[ 400]    0DD9: CD 21                                 int 21h
+[ 401]    0DDB: E8 E3 04                              call set_color_normal
+[ 402]    0DDE: E8 72 05                              call wait_key
+[ 403]    0DE1: C3                                    ret
+[ 404]        :                                       
+[ 405]    0DE2:                                       account_exists_error:
+[ 406]    0DE2: E8 EC 04                              call set_color_error
+[ 407]    0DE5: B4 09                                 mov ah, 09h
+[ 408]    0DE7: BA 1B 09                              mov dx, offset acc_exists
+[ 409]    0DEA: CD 21                                 int 21h
+[ 410]    0DEC: E8 D2 04                              call set_color_normal
+[ 411]    0DEF: E8 61 05                              call wait_key
+[ 412]    0DF2: C3                                    ret
+[ 413]        :                                       
+[ 414]        :                                       ; ===== SELECT ACCOUNT =====
+[ 415]    0DF3:                                       select_account:
+[ 416]    0DF3: E8 EB 04                              call set_color_info
+[ 417]    0DF6: B4 09                                 mov ah, 09h
+[ 418]    0DF8: BA 93 07                              mov dx, offset acc_sel_msg
+[ 419]    0DFB: CD 21                                 int 21h
+[ 420]    0DFD: E8 C1 04                              call set_color_normal
+[ 421]        :                                       
+[ 422]    0E00: B4 01                                 mov ah, 01h
+[ 423]    0E02: CD 21                                 int 21h
+[ 424]    0E04: 2C 30                                 sub al, '0'
+[ 425]    0E06: 3C 00                                 cmp al, 0
+[ 426]    0E08: 72 08                                 jb invalid_account
+[ 427]    0E0A: 3C 04                                 cmp al, 4
+[ 428]    0E0C: 77 04                                 ja invalid_account
+[ 429]        :                                       
+[ 430]    0E0E: A2 8A 01                              mov curr_acc, al
+[ 431]    0E11: C3                                    ret
+[ 432]        :                                       
+[ 433]    0E12:                                       invalid_account:
+[ 434]    0E12: E8 BC 04                              call set_color_error
+[ 435]    0E15: B4 09                                 mov ah, 09h
+[ 436]    0E17: BA DB 08                              mov dx, offset inv_acc
+[ 437]    0E1A: CD 21                                 int 21h
+[ 438]    0E1C: E8 A2 04                              call set_color_normal
+[ 439]    0E1F: E8 31 05                              call wait_key
+[ 440]    0E22: E9 70 FE                              jmp main_menu
+[ 441]        :                                       
+[ 442]        :                                       ; ===== CHECK ACCOUNT EXISTS =====
+[ 443]    0E25:                                       check_exists:
+[ 444]    0E25: 33 DB                                 xor bx, bx
+[ 445]    0E27: 8A 1E 8A 01                           mov bl, curr_acc
+[ 446]    0E2B: 80 BF 0D 01 00                        cmp acc_status[bx], 0
+[ 447]    0E30: 74 01                                 je no_account_error
+[ 448]    0E32: C3                                    ret
+[ 449]        :                                       
+[ 450]    0E33:                                       no_account_error:
+[ 451]    0E33: E8 9B 04                              call set_color_error
+[ 452]    0E36: B4 09                                 mov ah, 09h
+[ 453]    0E38: BA FB 08                              mov dx, offset no_acc
+[ 454]    0E3B: CD 21                                 int 21h
+[ 455]    0E3D: E8 81 04                              call set_color_normal
+[ 456]    0E40: E8 10 05                              call wait_key
+[ 457]    0E43: E9 4F FE                              jmp main_menu
+[ 458]        :                                       
+[ 459]        :                                       ; ===== VERIFY PIN WITH SECURITY =====
+[ 460]    0E46:                                       verify_pin:
+[ 461]        :                                       ; Check if account is locked
+[ 462]    0E46: 33 DB                                 xor bx, bx
+[ 463]    0E48: 8A 1E 8A 01                           mov bl, curr_acc
+[ 464]    0E4C: 80 BF 0D 01 02                        cmp acc_status[bx], 2
+[ 465]    0E51: 74 7D                                 je account_locked
+[ 466]        :                                       
+[ 467]    0E53: E8 83 04                              call set_color_warning
+[ 468]    0E56: B4 09                                 mov ah, 09h
+[ 469]    0E58: BA CF 07                              mov dx, offset pin_check
+[ 470]    0E5B: CD 21                                 int 21h
+[ 471]    0E5D: E8 61 04                              call set_color_normal
+[ 472]        :                                       
+[ 473]    0E60: B4 01                                 mov ah, 01h
+[ 474]    0E62: CD 21                                 int 21h
+[ 475]    0E64: 2C 30                                 sub al, '0'
+[ 476]    0E66: 3C 09                                 cmp al, 9
+[ 477]    0E68: 77 DC                                 ja verify_pin
+[ 478]        :                                       
+[ 479]        :                                       ; Encrypt entered PIN
+[ 480]    0E6A: 32 06 8F 01                           xor al, xor_key
+[ 481]        :                                       
+[ 482]        :                                       ; Compare with stored encrypted PIN
+[ 483]    0E6E: 33 DB                                 xor bx, bx
+[ 484]    0E70: 8A 1E 8A 01                           mov bl, curr_acc
+[ 485]    0E74: 3A 87 12 01                           cmp al, pins_encrypted[bx]
+[ 486]    0E78: 75 06                                 jne pin_failed
+[ 487]        :                                       
+[ 488]        :                                       ; Success - reset failed attempts
+[ 489]    0E7A: C6 87 21 01 00                        mov failed_attempts[bx], 0
+[ 490]    0E7F: C3                                    ret
+[ 491]        :                                       
+[ 492]    0E80:                                       pin_failed:
+[ 493]    0E80: 33 DB                                 xor bx, bx
+[ 494]    0E82: 8A 1E 8A 01                           mov bl, curr_acc
+[ 495]    0E86: FE 87 21 01                           inc failed_attempts[bx]
+[ 496]        :                                       
+[ 497]        :                                       ; Check if max attempts reached
+[ 498]    0E8A: 80 BF 21 01 03                        cmp failed_attempts[bx], MAX_ATTEMPTS
+[ 499]    0E8F: 7D 21                                 jge lock_account
+[ 500]        :                                       
+[ 501]        :                                       ; Show warning
+[ 502]    0E91: E8 3D 04                              call set_color_error
+[ 503]    0E94: B4 09                                 mov ah, 09h
+[ 504]    0E96: BA D9 09                              mov dx, offset attempt_warn
+[ 505]    0E99: CD 21                                 int 21h
+[ 506]        :                                       
+[ 507]    0E9B: B0 03                                 mov al, MAX_ATTEMPTS
+[ 508]    0E9D: 2A 87 21 01                           sub al, failed_attempts[bx]
+[ 509]    0EA1: 04 30                                 add al, '0'
+[ 510]    0EA3: 8A D0                                 mov dl, al
+[ 511]    0EA5: B4 02                                 mov ah, 02h
+[ 512]    0EA7: CD 21                                 int 21h
+[ 513]        :                                       
+[ 514]    0EA9: E8 15 04                              call set_color_normal
+[ 515]    0EAC: E8 A4 04                              call wait_key
+[ 516]    0EAF: E9 E3 FD                              jmp main_menu
+[ 517]        :                                       
+[ 518]    0EB2:                                       lock_account:
+[ 519]    0EB2: 33 DB                                 xor bx, bx
+[ 520]    0EB4: 8A 1E 8A 01                           mov bl, curr_acc
+[ 521]    0EB8: C6 87 0D 01 02                        mov acc_status[bx], 2  ; Lock account
+[ 522]        :                                       
+[ 523]    0EBD: E8 11 04                              call set_color_error
+[ 524]    0EC0: B4 09                                 mov ah, 09h
+[ 525]    0EC2: BA 07 0A                              mov dx, offset lockout_msg
+[ 526]    0EC5: CD 21                                 int 21h
+[ 527]    0EC7: E8 F7 03                              call set_color_normal
+[ 528]    0ECA: E8 86 04                              call wait_key
+[ 529]    0ECD: E9 C5 FD                              jmp main_menu
+[ 530]        :                                       
+[ 531]    0ED0:                                       account_locked:
+[ 532]    0ED0: E8 FE 03                              call set_color_error
+[ 533]    0ED3: B4 09                                 mov ah, 09h
+[ 534]    0ED5: BA B2 09                              mov dx, offset acc_locked_msg
+[ 535]    0ED8: CD 21                                 int 21h
+[ 536]    0EDA: E8 E4 03                              call set_color_normal
+[ 537]    0EDD: E8 73 04                              call wait_key
+[ 538]    0EE0: E9 B2 FD                              jmp main_menu
+[ 539]        :                                       
+[ 540]        :                                       ;=============================================================================
+[ 541]        :                                       ; BANKING OPERATIONS
+[ 542]        :                                       ;=============================================================================
+[ 543]        :                                       
+[ 544]        :                                       ; ===== DEPOSIT =====
+[ 545]    0EE3:                                       deposit:
+[ 546]    0EE3: E8 0D FF                              call select_account
+[ 547]    0EE6: E8 3C FF                              call check_exists
+[ 548]    0EE9: E8 5A FF                              call verify_pin
+[ 549]        :                                       
+[ 550]    0EEC: B4 09                                 mov ah, 09h
+[ 551]    0EEE: BA 0A 0B                              mov dx, offset dep_type
+[ 552]    0EF1: CD 21                                 int 21h
+[ 553]        :                                       
+[ 554]    0EF3: B4 01                                 mov ah, 01h
+[ 555]    0EF5: CD 21                                 int 21h
+[ 556]    0EF7: 2C 30                                 sub al, '0'
+[ 557]        :                                       
+[ 558]    0EF9: 3C 01                                 cmp al, 1
+[ 559]    0EFB: 74 0A                                 je dep_ones
+[ 560]    0EFD: 3C 02                                 cmp al, 2
+[ 561]    0EFF: 74 0B                                 je dep_tens
+[ 562]    0F01: 3C 03                                 cmp al, 3
+[ 563]    0F03: 74 0C                                 je dep_hundreds
+[ 564]    0F05: EB DC                                 jmp deposit
+[ 565]        :                                       
+[ 566]    0F07:                                       dep_ones:
+[ 567]    0F07: B8 01 00                              mov ax, 1
+[ 568]    0F0A: EB 08                                 jmp dep_get_notes
+[ 569]    0F0C:                                       dep_tens:
+[ 570]    0F0C: B8 0A 00                              mov ax, 10
+[ 571]    0F0F: EB 03                                 jmp dep_get_notes
+[ 572]    0F11:                                       dep_hundreds:
+[ 573]    0F11: B8 64 00                              mov ax, 100
+[ 574]        :                                       
+[ 575]    0F14:                                       dep_get_notes:
+[ 576]    0F14: 8B C8                                 mov cx, ax
+[ 577]        :                                       
+[ 578]    0F16: B4 09                                 mov ah, 09h
+[ 579]    0F18: BA 53 0B                              mov dx, offset dep_notes
+[ 580]    0F1B: CD 21                                 int 21h
+[ 581]        :                                       
+[ 582]    0F1D: B4 01                                 mov ah, 01h
+[ 583]    0F1F: CD 21                                 int 21h
+[ 584]    0F21: 2C 30                                 sub al, '0'
+[ 585]    0F23: B4 00                                 mov ah, 0
+[ 586]    0F25: F7 E1                                 mul cx
+[ 587]        :                                       
+[ 588]    0F27: E8 C7 03                              call show_processing
+[ 589]        :                                       
+[ 590]    0F2A: 33 DB                                 xor bx, bx
+[ 591]    0F2C: 8A 1E 8A 01                           mov bl, curr_acc
+[ 592]    0F30: D1 E3                                 shl bx, 1
+[ 593]    0F32: 01 87 03 01                           add balances[bx], ax
+[ 594]        :                                       
+[ 595]        :                                       ; Log transaction
+[ 596]    0F36: 33 DB                                 xor bx, bx
+[ 597]    0F38: 8A 1E 8A 01                           mov bl, curr_acc
+[ 598]    0F3C: FE 87 17 01                           inc txn_count[bx]
+[ 599]    0F40: C6 87 1C 01 44                        mov last_txn[bx], 'D'
+[ 600]        :                                       
+[ 601]    0F45: E8 81 03                              call set_color_success
+[ 602]    0F48: B4 09                                 mov ah, 09h
+[ 603]    0F4A: BA 31 08                              mov dx, offset dep_success
+[ 604]    0F4D: CD 21                                 int 21h
+[ 605]    0F4F: E8 6F 03                              call set_color_normal
+[ 606]    0F52: E8 FE 03                              call wait_key
+[ 607]    0F55: C3                                    ret
+[ 608]        :                                       
+[ 609]        :                                       ; ===== WITHDRAW =====
+[ 610]    0F56:                                       withdraw:
+[ 611]    0F56: E8 9A FE                              call select_account
+[ 612]    0F59: E8 C9 FE                              call check_exists
+[ 613]    0F5C: E8 E7 FE                              call verify_pin
+[ 614]        :                                       
+[ 615]    0F5F: B4 09                                 mov ah, 09h
+[ 616]    0F61: BA 0A 0B                              mov dx, offset dep_type
+[ 617]    0F64: CD 21                                 int 21h
+[ 618]        :                                       
+[ 619]    0F66: B4 01                                 mov ah, 01h
+[ 620]    0F68: CD 21                                 int 21h
+[ 621]    0F6A: 2C 30                                 sub al, '0'
+[ 622]        :                                       
+[ 623]    0F6C: 3C 01                                 cmp al, 1
+[ 624]    0F6E: 74 0A                                 je wit_ones
+[ 625]    0F70: 3C 02                                 cmp al, 2
+[ 626]    0F72: 74 0B                                 je wit_tens
+[ 627]    0F74: 3C 03                                 cmp al, 3
+[ 628]    0F76: 74 0C                                 je wit_hundreds
+[ 629]    0F78: EB DC                                 jmp withdraw
+[ 630]        :                                       
+[ 631]    0F7A:                                       wit_ones:
+[ 632]    0F7A: B8 01 00                              mov ax, 1
+[ 633]    0F7D: EB 08                                 jmp wit_get_notes
+[ 634]    0F7F:                                       wit_tens:
+[ 635]    0F7F: B8 0A 00                              mov ax, 10
+[ 636]    0F82: EB 03                                 jmp wit_get_notes
+[ 637]    0F84:                                       wit_hundreds:
+[ 638]    0F84: B8 64 00                              mov ax, 100
+[ 639]        :                                       
+[ 640]    0F87:                                       wit_get_notes:
+[ 641]    0F87: 8B C8                                 mov cx, ax
+[ 642]        :                                       
+[ 643]    0F89: B4 09                                 mov ah, 09h
+[ 644]    0F8B: BA 53 0B                              mov dx, offset dep_notes
+[ 645]    0F8E: CD 21                                 int 21h
+[ 646]        :                                       
+[ 647]    0F90: B4 01                                 mov ah, 01h
+[ 648]    0F92: CD 21                                 int 21h
+[ 649]    0F94: 2C 30                                 sub al, '0'
+[ 650]    0F96: B4 00                                 mov ah, 0
+[ 651]    0F98: F7 E1                                 mul cx
+[ 652]        :                                       
+[ 653]    0F9A: 33 DB                                 xor bx, bx
+[ 654]    0F9C: 8A 1E 8A 01                           mov bl, curr_acc
+[ 655]    0FA0: D1 E3                                 shl bx, 1
+[ 656]    0FA2: 39 87 03 01                           cmp balances[bx], ax
+[ 657]    0FA6: 72 27                                 jb insufficient_funds
+[ 658]        :                                       
+[ 659]    0FA8: E8 46 03                              call show_processing
+[ 660]        :                                       
+[ 661]    0FAB: 29 87 03 01                           sub balances[bx], ax
+[ 662]        :                                       
+[ 663]        :                                       ; Log transaction
+[ 664]    0FAF: 33 DB                                 xor bx, bx
+[ 665]    0FB1: 8A 1E 8A 01                           mov bl, curr_acc
+[ 666]    0FB5: FE 87 17 01                           inc txn_count[bx]
+[ 667]    0FB9: C6 87 1C 01 57                        mov last_txn[bx], 'W'
+[ 668]        :                                       
+[ 669]    0FBE: E8 08 03                              call set_color_success
+[ 670]    0FC1: B4 09                                 mov ah, 09h
+[ 671]    0FC3: BA 4C 08                              mov dx, offset wit_success
+[ 672]    0FC6: CD 21                                 int 21h
+[ 673]    0FC8: E8 F6 02                              call set_color_normal
+[ 674]    0FCB: E8 85 03                              call wait_key
+[ 675]    0FCE: C3                                    ret
+[ 676]        :                                       
+[ 677]    0FCF:                                       insufficient_funds:
+[ 678]    0FCF: E8 FF 02                              call set_color_error
+[ 679]    0FD2: B4 09                                 mov ah, 09h
+[ 680]    0FD4: BA 6B 09                              mov dx, offset insufficient
+[ 681]    0FD7: CD 21                                 int 21h
+[ 682]    0FD9: E8 E5 02                              call set_color_normal
+[ 683]    0FDC: E8 74 03                              call wait_key
+[ 684]    0FDF: C3                                    ret
+[ 685]        :                                       
+[ 686]        :                                       ; ===== CHECK BALANCE =====
+[ 687]    0FE0:                                       check_balance:
+[ 688]    0FE0: E8 10 FE                              call select_account
+[ 689]    0FE3: E8 3F FE                              call check_exists
+[ 690]        :                                       
+[ 691]    0FE6: E8 F8 02                              call set_color_info
+[ 692]    0FE9: B4 09                                 mov ah, 09h
+[ 693]    0FEB: BA A6 0B                              mov dx, offset separator
+[ 694]    0FEE: CD 21                                 int 21h
+[ 695]        :                                       
+[ 696]    0FF0: B4 09                                 mov ah, 09h
+[ 697]    0FF2: BA 9D 0A                              mov dx, offset bal_msg
+[ 698]    0FF5: CD 21                                 int 21h
+[ 699]        :                                       
+[ 700]    0FF7: 33 DB                                 xor bx, bx
+[ 701]    0FF9: 8A 1E 8A 01                           mov bl, curr_acc
+[ 702]    0FFD: D1 E3                                 shl bx, 1
+[ 703]    0FFF: 8B 87 03 01                           mov ax, balances[bx]
+[ 704]    1003: E8 A3 03                              call print_number
+[ 705]        :                                       
+[ 706]    1006: B4 09                                 mov ah, 09h
+[ 707]    1008: BA AE 0A                              mov dx, offset txn_msg
+[ 708]    100B: CD 21                                 int 21h
+[ 709]        :                                       
+[ 710]    100D: 33 DB                                 xor bx, bx
+[ 711]    100F: 8A 1E 8A 01                           mov bl, curr_acc
+[ 712]    1013: 8A 87 17 01                           mov al, txn_count[bx]
+[ 713]    1017: 32 E4                                 xor ah, ah
+[ 714]    1019: E8 8D 03                              call print_number
+[ 715]        :                                       
+[ 716]    101C: B4 09                                 mov ah, 09h
+[ 717]    101E: BA C7 0A                              mov dx, offset last_txn_msg
+[ 718]    1021: CD 21                                 int 21h
+[ 719]        :                                       
+[ 720]    1023: 8A 97 1C 01                           mov dl, last_txn[bx]
+[ 721]    1027: B4 02                                 mov ah, 02h
+[ 722]    1029: CD 21                                 int 21h
+[ 723]        :                                       
+[ 724]    102B: E8 93 02                              call set_color_normal
+[ 725]    102E: E8 22 03                              call wait_key
+[ 726]    1031: C3                                    ret
+[ 727]        :                                       
+[ 728]        :                                       ; ===== TRANSFER FUNDS =====
+[ 729]    1032:                                       transfer_funds:
+[ 730]    1032: E8 BE FD                              call select_account
+[ 731]    1035: E8 ED FD                              call check_exists
+[ 732]    1038: E8 0B FE                              call verify_pin
+[ 733]        :                                       
+[ 734]    103B: B4 09                                 mov ah, 09h
+[ 735]    103D: BA 6F 0B                              mov dx, offset transfer_prompt
+[ 736]    1040: CD 21                                 int 21h
+[ 737]        :                                       
+[ 738]    1042: B4 01                                 mov ah, 01h
+[ 739]    1044: CD 21                                 int 21h
+[ 740]    1046: 2C 30                                 sub al, '0'
+[ 741]    1048: 3C 00                                 cmp al, 0
+[ 742]    104A: 73 03 E9 C3 FD                        jb invalid_account
+[ 743]    104F: 3C 04                                 cmp al, 4
+[ 744]    1051: 76 03 E9 BC FD                        ja invalid_account
+[ 745]        :                                       
+[ 746]    1056: A2 8B 01                              mov temp_acc, al
+[ 747]        :                                       
+[ 748]        :                                       ; Check not same account
+[ 749]    1059: A0 8A 01                              mov al, curr_acc
+[ 750]    105C: 3A 06 8B 01                           cmp al, temp_acc
+[ 751]    1060: 74 63                                 je same_account_error
+[ 752]        :                                       
+[ 753]        :                                       ; Check recipient exists
+[ 754]    1062: 33 DB                                 xor bx, bx
+[ 755]    1064: 8A 1E 8B 01                           mov bl, temp_acc
+[ 756]    1068: 80 BF 0D 01 00                        cmp acc_status[bx], 0
+[ 757]    106D: 75 03 E9 C1 FD                        je no_account_error
+[ 758]        :                                       
+[ 759]    1072: B4 09                                 mov ah, 09h
+[ 760]    1074: BA 8D 0B                              mov dx, offset transfer_amt
+[ 761]    1077: CD 21                                 int 21h
+[ 762]        :                                       
+[ 763]    1079: B4 01                                 mov ah, 01h
+[ 764]    107B: CD 21                                 int 21h
+[ 765]    107D: 2C 30                                 sub al, '0'
+[ 766]    107F: B4 00                                 mov ah, 0
+[ 767]        :                                       
+[ 768]    1081: 33 DB                                 xor bx, bx
+[ 769]    1083: 8A 1E 8A 01                           mov bl, curr_acc
+[ 770]    1087: D1 E3                                 shl bx, 1
+[ 771]    1089: 39 87 03 01                           cmp balances[bx], ax
+[ 772]    108D: 73 03 E9 3D FF                        jb insufficient_funds
+[ 773]        :                                       
+[ 774]    1092: E8 5C 02                              call show_processing
+[ 775]        :                                       
+[ 776]    1095: 29 87 03 01                           sub balances[bx], ax
+[ 777]        :                                       
+[ 778]    1099: 33 DB                                 xor bx, bx
+[ 779]    109B: 8A 1E 8B 01                           mov bl, temp_acc
+[ 780]    109F: D1 E3                                 shl bx, 1
+[ 781]    10A1: 01 87 03 01                           add balances[bx], ax
+[ 782]        :                                       
+[ 783]        :                                       ; Log transaction
+[ 784]    10A5: 33 DB                                 xor bx, bx
+[ 785]    10A7: 8A 1E 8A 01                           mov bl, curr_acc
+[ 786]    10AB: FE 87 17 01                           inc txn_count[bx]
+[ 787]    10AF: C6 87 1C 01 54                        mov last_txn[bx], 'T'
+[ 788]        :                                       
+[ 789]    10B4: E8 12 02                              call set_color_success
+[ 790]    10B7: B4 09                                 mov ah, 09h
+[ 791]    10B9: BA 6B 08                              mov dx, offset transfer_ok
+[ 792]    10BC: CD 21                                 int 21h
+[ 793]    10BE: E8 00 02                              call set_color_normal
+[ 794]    10C1: E8 8F 02                              call wait_key
+[ 795]    10C4: C3                                    ret
+[ 796]        :                                       
+[ 797]    10C5:                                       same_account_error:
+[ 798]    10C5: E8 09 02                              call set_color_error
+[ 799]    10C8: B4 09                                 mov ah, 09h
+[ 800]    10CA: BA 89 09                              mov dx, offset same_acc_err
+[ 801]    10CD: CD 21                                 int 21h
+[ 802]    10CF: E8 EF 01                              call set_color_normal
+[ 803]    10D2: E8 7E 02                              call wait_key
+[ 804]    10D5: C3                                    ret
+[ 805]        :                                       
+[ 806]        :                                       ; ===== CHANGE PIN =====
+[ 807]    10D6:                                       change_pin:
+[ 808]    10D6: E8 1A FD                              call select_account
+[ 809]    10D9: E8 49 FD                              call check_exists
+[ 810]    10DC: E8 67 FD                              call verify_pin
+[ 811]        :                                       
+[ 812]    10DF: E8 F7 01                              call set_color_warning
+[ 813]    10E2: B4 09                                 mov ah, 09h
+[ 814]    10E4: BA F1 07                              mov dx, offset new_pin_msg
+[ 815]    10E7: CD 21                                 int 21h
+[ 816]    10E9: E8 D5 01                              call set_color_normal
+[ 817]        :                                       
+[ 818]    10EC: B4 01                                 mov ah, 01h
+[ 819]    10EE: CD 21                                 int 21h
+[ 820]    10F0: 2C 30                                 sub al, '0'
+[ 821]    10F2: 3C 09                                 cmp al, 9
+[ 822]    10F4: 77 E0                                 ja change_pin
+[ 823]    10F6: 8A C8                                 mov cl, al
+[ 824]        :                                       
+[ 825]    10F8: B4 09                                 mov ah, 09h
+[ 826]    10FA: BA DF 07                              mov dx, offset pin_confirm
+[ 827]    10FD: CD 21                                 int 21h
+[ 828]        :                                       
+[ 829]    10FF: B4 01                                 mov ah, 01h
+[ 830]    1101: CD 21                                 int 21h
+[ 831]    1103: 2C 30                                 sub al, '0'
+[ 832]    1105: 3C 09                                 cmp al, 9
+[ 833]    1107: 77 CD                                 ja change_pin
+[ 834]        :                                       
+[ 835]    1109: 3A C1                                 cmp al, cl
+[ 836]    110B: 75 1F                                 jne pin_mismatch_error
+[ 837]        :                                       
+[ 838]        :                                       ; Encrypt new PIN
+[ 839]    110D: 32 0E 8F 01                           xor cl, xor_key
+[ 840]        :                                       
+[ 841]    1111: 33 DB                                 xor bx, bx
+[ 842]    1113: 8A 1E 8A 01                           mov bl, curr_acc
+[ 843]    1117: 88 8F 12 01                           mov pins_encrypted[bx], cl
+[ 844]        :                                       
+[ 845]    111B: E8 AB 01                              call set_color_success
+[ 846]    111E: B4 09                                 mov ah, 09h
+[ 847]    1120: BA 87 08                              mov dx, offset pin_changed
+[ 848]    1123: CD 21                                 int 21h
+[ 849]    1125: E8 99 01                              call set_color_normal
+[ 850]    1128: E8 28 02                              call wait_key
+[ 851]    112B: C3                                    ret
+[ 852]        :                                       
+[ 853]    112C:                                       pin_mismatch_error:
+[ 854]    112C: E8 A2 01                              call set_color_error
+[ 855]    112F: B4 09                                 mov ah, 09h
+[ 856]    1131: BA 50 09                              mov dx, offset pin_mismatch
+[ 857]    1134: CD 21                                 int 21h
+[ 858]    1136: E8 88 01                              call set_color_normal
+[ 859]    1139: E8 17 02                              call wait_key
+[ 860]    113C: C3                                    ret
+[ 861]        :                                       
+[ 862]        :                                       ;=============================================================================
+[ 863]        :                                       ; SECURITY FEATURES
+[ 864]        :                                       ;=============================================================================
+[ 865]        :                                       
+[ 866]        :                                       ; ===== SECURITY STATUS =====
+[ 867]    113D:                                       security_status:
+[ 868]    113D: E8 B3 FC                              call select_account
+[ 869]    1140: E8 E2 FC                              call check_exists
+[ 870]        :                                       
+[ 871]    1143: E8 9B 01                              call set_color_info
+[ 872]    1146: B4 09                                 mov ah, 09h
+[ 873]    1148: BA A6 0B                              mov dx, offset separator
+[ 874]    114B: CD 21                                 int 21h
+[ 875]        :                                       
+[ 876]    114D: B4 09                                 mov ah, 09h
+[ 877]    114F: BA DE 0A                              mov dx, offset sec_level
+[ 878]    1152: CD 21                                 int 21h
+[ 879]        :                                       
+[ 880]    1154: 33 DB                                 xor bx, bx
+[ 881]    1156: 8A 1E 8A 01                           mov bl, curr_acc
+[ 882]    115A: 80 BF 0D 01 01                        cmp acc_status[bx], 1
+[ 883]    115F: 74 13                                 je show_active
+[ 884]    1161: 80 BF 0D 01 02                        cmp acc_status[bx], 2
+[ 885]    1166: 74 18                                 je show_locked
+[ 886]        :                                       
+[ 887]    1168: E8 66 01                              call set_color_error
+[ 888]    116B: B4 09                                 mov ah, 09h
+[ 889]    116D: BA 01 0B                              mov dx, offset status_inactive
+[ 890]    1170: CD 21                                 int 21h
+[ 891]    1172: EB 16                                 jmp sec_done
+[ 892]        :                                       
+[ 893]    1174:                                       show_active:
+[ 894]    1174: E8 52 01                              call set_color_success
+[ 895]    1177: B4 09                                 mov ah, 09h
+[ 896]    1179: BA F3 0A                              mov dx, offset status_active
+[ 897]    117C: CD 21                                 int 21h
+[ 898]    117E: EB 0A                                 jmp sec_done
+[ 899]        :                                       
+[ 900]    1180:                                       show_locked:
+[ 901]    1180: E8 4E 01                              call set_color_error
+[ 902]    1183: B4 09                                 mov ah, 09h
+[ 903]    1185: BA FA 0A                              mov dx, offset status_locked
+[ 904]    1188: CD 21                                 int 21h
+[ 905]        :                                       
+[ 906]    118A:                                       sec_done:
+[ 907]    118A: E8 34 01                              call set_color_normal
+[ 908]    118D: E8 C3 01                              call wait_key
+[ 909]    1190: C3                                    ret
+[ 910]        :                                       
+[ 911]        :                                       ; ===== UNLOCK ACCOUNT (ADMIN) =====
+[ 912]    1191:                                       unlock_account:
+[ 913]    1191: E8 5F FC                              call select_account
+[ 914]        :                                       
+[ 915]    1194: E8 42 01                              call set_color_warning
+[ 916]    1197: B4 09                                 mov ah, 09h
+[ 917]    1199: BA 6F 0A                              mov dx, offset admin_prompt
+[ 918]    119C: CD 21                                 int 21h
+[ 919]    119E: E8 20 01                              call set_color_normal
+[ 920]        :                                       
+[ 921]    11A1: B4 01                                 mov ah, 01h
+[ 922]    11A3: CD 21                                 int 21h
+[ 923]    11A5: 2C 30                                 sub al, '0'
+[ 924]        :                                       
+[ 925]    11A7: 3A 06 90 01                           cmp al, MASTER_PIN
+[ 926]    11AB: 74 03 E9 D0 FC                        jne pin_failed
+[ 927]        :                                       
+[ 928]        :                                       ; Unlock account
+[ 929]    11B0: 33 DB                                 xor bx, bx
+[ 930]    11B2: 8A 1E 8A 01                           mov bl, curr_acc
+[ 931]    11B6: C6 87 0D 01 01                        mov acc_status[bx], 1
+[ 932]    11BB: C6 87 21 01 00                        mov failed_attempts[bx], 0
+[ 933]        :                                       
+[ 934]    11C0: E8 06 01                              call set_color_success
+[ 935]    11C3: B4 09                                 mov ah, 09h
+[ 936]    11C5: BA A9 08                              mov dx, offset unlock_ok
+[ 937]    11C8: CD 21                                 int 21h
+[ 938]    11CA: E8 F4 00                              call set_color_normal
+[ 939]    11CD: E8 83 01                              call wait_key
+[ 940]    11D0: C3                                    ret
+[ 941]        :                                       
+[ 942]        :                                       ; ===== AUDIT LOG =====
+[ 943]    11D1:                                       audit_log:
+[ 944]    11D1: E8 0D 01                              call set_color_info
+[ 945]    11D4: B4 09                                 mov ah, 09h
+[ 946]    11D6: BA A6 0B                              mov dx, offset separator
+[ 947]    11D9: CD 21                                 int 21h
+[ 948]        :                                       
+[ 949]    11DB: B4 02                                 mov ah, 02h
+[ 950]    11DD: B2 0D                                 mov dl, 13
+[ 951]    11DF: CD 21                                 int 21h
+[ 952]    11E1: B2 0A                                 mov dl, 10
+[ 953]    11E3: CD 21                                 int 21h
+[ 954]        :                                       
+[ 955]    11E5: B2 41                                 mov dl, 'A'
+[ 956]    11E7: CD 21                                 int 21h
+[ 957]    11E9: B2 55                                 mov dl, 'U'
+[ 958]    11EB: CD 21                                 int 21h
+[ 959]    11ED: B2 44                                 mov dl, 'D'
+[ 960]    11EF: CD 21                                 int 21h
+[ 961]    11F1: B2 49                                 mov dl, 'I'
+[ 962]    11F3: CD 21                                 int 21h
+[ 963]    11F5: B2 54                                 mov dl, 'T'
+[ 964]    11F7: CD 21                                 int 21h
+[ 965]    11F9: B2 20                                 mov dl, ' '
+[ 966]    11FB: CD 21                                 int 21h
+[ 967]    11FD: B2 4C                                 mov dl, 'L'
+[ 968]    11FF: CD 21                                 int 21h
+[ 969]    1201: B2 4F                                 mov dl, 'O'
+[ 970]    1203: CD 21                                 int 21h
+[ 971]    1205: B2 47                                 mov dl, 'G'
+[ 972]    1207: CD 21                                 int 21h
+[ 973]        :                                       
+[ 974]    1209: E8 B5 00                              call set_color_normal
+[ 975]    120C: E8 44 01                              call wait_key
+[ 976]    120F: C3                                    ret
+[ 977]        :                                       
+[ 978]        :                                       ; ===== TRANSACTION HISTORY =====
+[ 979]    1210:                                       transaction_history:
+[ 980]    1210: E8 E0 FB                              call select_account
+[ 981]    1213: E8 0F FC                              call check_exists
+[ 982]        :                                       
+[ 983]    1216: E8 C8 00                              call set_color_info
+[ 984]    1219: B4 09                                 mov ah, 09h
+[ 985]    121B: BA A6 0B                              mov dx, offset separator
+[ 986]    121E: CD 21                                 int 21h
+[ 987]    1220: E8 9E 00                              call set_color_normal
+[ 988]    1223: E8 2D 01                              call wait_key
+[ 989]    1226: C3                                    ret
+[ 990]        :                                       
+[ 991]        :                                       ; ===== VIEW ALL ACCOUNTS =====
+[ 992]    1227:                                       view_all_accounts:
+[ 993]    1227: E8 B7 00                              call set_color_info
+[ 994]    122A: B4 09                                 mov ah, 09h
+[ 995]    122C: BA A6 0B                              mov dx, offset separator
+[ 996]    122F: CD 21                                 int 21h
+[ 997]        :                                       
+[ 998]    1231: 32 DB                                 xor bl, bl
+[ 999]    1233:                                       view_loop:
+[1000]    1233: 80 FB 05                              cmp bl, 5
+[1001]    1236: 7D 69                                 jge view_done
+[1002]        :                                       
+[1003]    1238: B4 02                                 mov ah, 02h
+[1004]    123A: B2 0D                                 mov dl, 13
+[1005]    123C: CD 21                                 int 21h
+[1006]    123E: B2 0A                                 mov dl, 10
+[1007]    1240: CD 21                                 int 21h
+[1008]    1242: B2 41                                 mov dl, 'A'
+[1009]    1244: CD 21                                 int 21h
+[1010]    1246: B2 63                                 mov dl, 'c'
+[1011]    1248: CD 21                                 int 21h
+[1012]    124A: B2 63                                 mov dl, 'c'
+[1013]    124C: CD 21                                 int 21h
+[1014]    124E: B2 20                                 mov dl, ' '
+[1015]    1250: CD 21                                 int 21h
+[1016]        :                                       
+[1017]    1252: 8A C3                                 mov al, bl
+[1018]    1254: 04 30                                 add al, '0'
+[1019]    1256: 8A D0                                 mov dl, al
+[1020]    1258: CD 21                                 int 21h
+[1021]        :                                       
+[1022]    125A: B2 3A                                 mov dl, ':'
+[1023]    125C: CD 21                                 int 21h
+[1024]    125E: B2 20                                 mov dl, ' '
+[1025]    1260: CD 21                                 int 21h
+[1026]        :                                       
+[1027]    1262: 32 FF                                 xor bh, bh
+[1028]    1264: 80 BF 0D 01 01                        cmp acc_status[bx], 1
+[1029]    1269: 74 16                                 je show_acc_active
+[1030]    126B: 80 BF 0D 01 02                        cmp acc_status[bx], 2
+[1031]    1270: 74 1E                                 je show_acc_locked
+[1032]        :                                       
+[1033]    1272: E8 5C 00                              call set_color_error
+[1034]    1275: B4 09                                 mov ah, 09h
+[1035]    1277: BA 01 0B                              mov dx, offset status_inactive
+[1036]    127A: CD 21                                 int 21h
+[1037]    127C: E8 62 00                              call set_color_info
+[1038]    127F: EB 1C                                 jmp view_next
+[1039]        :                                       
+[1040]    1281:                                       show_acc_active:
+[1041]    1281: E8 45 00                              call set_color_success
+[1042]    1284: B4 09                                 mov ah, 09h
+[1043]    1286: BA F3 0A                              mov dx, offset status_active
+[1044]    1289: CD 21                                 int 21h
+[1045]    128B: E8 53 00                              call set_color_info
+[1046]    128E: EB 0D                                 jmp view_next
+[1047]        :                                       
+[1048]    1290:                                       show_acc_locked:
+[1049]    1290: E8 3E 00                              call set_color_error
+[1050]    1293: B4 09                                 mov ah, 09h
+[1051]    1295: BA FA 0A                              mov dx, offset status_locked
+[1052]    1298: CD 21                                 int 21h
+[1053]    129A: E8 44 00                              call set_color_info
+[1054]        :                                       
+[1055]    129D:                                       view_next:
+[1056]    129D: FE C3                                 inc bl
+[1057]    129F: EB 92                                 jmp view_loop
+[1058]        :                                       
+[1059]    12A1:                                       view_done:
+[1060]    12A1: E8 1D 00                              call set_color_normal
+[1061]    12A4: E8 AC 00                              call wait_key
+[1062]    12A7: C3                                    ret
+[1063]        :                                       
+[1064]        :                                       ;=============================================================================
+[1065]        :                                       ; VISUAL HELPER FUNCTIONS
+[1066]        :                                       ;=============================================================================
+[1067]        :                                       
+[1068]        :                                       ; ===== CLEAR SCREEN =====
+[1069]    12A8:                                       clear_screen:
+[1070]    12A8: B4 06                                 mov ah, 06h
+[1071]    12AA: B0 00                                 mov al, 0
+[1072]    12AC: B7 07                                 mov bh, 07h
+[1073]    12AE: B9 00 00                              mov cx, 0
+[1074]    12B1: B6 18                                 mov dh, 24
+[1075]    12B3: B2 4F                                 mov dl, 79
+[1076]    12B5: CD 10                                 int 10h
+[1077]        :                                       
+[1078]    12B7: B4 02                                 mov ah, 02h
+[1079]    12B9: B7 00                                 mov bh, 0
+[1080]    12BB: BA 00 00                              mov dx, 0
+[1081]    12BE: CD 10                                 int 10h
+[1082]    12C0: C3                                    ret
+[1083]        :                                       
+[1084]        :                                       ; ===== SET COLORS =====
+[1085]    12C1:                                       set_color_normal:
+[1086]    12C1: B4 09                                 mov ah, 09h
+[1087]    12C3: B3 07                                 mov bl, COLOR_NORMAL
+[1088]    12C5: B9 01 00                              mov cx, 1
+[1089]    12C8: C3                                    ret
+[1090]        :                                       
+[1091]    12C9:                                       set_color_success:
+[1092]    12C9: B4 09                                 mov ah, 09h
+[1093]    12CB: B3 0A                                 mov bl, COLOR_SUCCESS
+[1094]    12CD: B9 01 00                              mov cx, 1
+[1095]    12D0: C3                                    ret
+[1096]        :                                       
+[1097]    12D1:                                       set_color_error:
+[1098]    12D1: B4 09                                 mov ah, 09h
+[1099]    12D3: B3 0C                                 mov bl, COLOR_ERROR
+[1100]    12D5: B9 01 00                              mov cx, 1
+[1101]    12D8: C3                                    ret
+[1102]        :                                       
+[1103]    12D9:                                       set_color_warning:
+[1104]    12D9: B4 09                                 mov ah, 09h
+[1105]    12DB: B3 0E                                 mov bl, COLOR_WARNING
+[1106]    12DD: B9 01 00                              mov cx, 1
+[1107]    12E0: C3                                    ret
+[1108]        :                                       
+[1109]    12E1:                                       set_color_info:
+[1110]    12E1: B4 09                                 mov ah, 09h
+[1111]    12E3: B3 0B                                 mov bl, COLOR_INFO
+[1112]    12E5: B9 01 00                              mov cx, 1
+[1113]    12E8: C3                                    ret
+[1114]        :                                       
+[1115]    12E9:                                       set_color_title:
+[1116]    12E9: B4 09                                 mov ah, 09h
+[1117]    12EB: B3 0F                                 mov bl, COLOR_TITLE
+[1118]    12ED: B9 01 00                              mov cx, 1
+[1119]    12F0: C3                                    ret
+[1120]        :                                       
+[1121]        :                                       ; ===== SHOW PROCESSING ANIMATION =====
+[1122]    12F1:                                       show_processing:
+[1123]    12F1: E8 ED FF                              call set_color_info
+[1124]    12F4: B4 09                                 mov ah, 09h
+[1125]    12F6: BA 8C 0A                              mov dx, offset processing
+[1126]    12F9: CD 21                                 int 21h
+[1127]        :                                       
+[1128]    12FB: B9 05 00                              mov cx, 5
+[1129]    12FE:                                       process_loop:
+[1130]    12FE: 51                                    push cx
+[1131]        :                                       
+[1132]    12FF: B4 02                                 mov ah, 02h
+[1133]    1301: B2 2E                                 mov dl, '.'
+[1134]    1303: CD 21                                 int 21h
+[1135]        :                                       
+[1136]    1305: E8 22 00                              call delay_short
+[1137]    1308: 59                                    pop cx
+[1138]    1309: E2 F3                                 loop process_loop
+[1139]        :                                       
+[1140]    130B: B4 02                                 mov ah, 02h
+[1141]    130D: B2 0D                                 mov dl, 13
+[1142]    130F: CD 21                                 int 21h
+[1143]    1311: B2 0A                                 mov dl, 10
+[1144]    1313: CD 21                                 int 21h
+[1145]        :                                       
+[1146]    1315: E8 A9 FF                              call set_color_normal
+[1147]    1318: C3                                    ret
+[1148]        :                                       
+[1149]        :                                       ; ===== SHOW PROGRESS BAR =====
+[1150]    1319:                                       show_progress:
+[1151]    1319: B9 03 00                              mov cx, 3
+[1152]    131C:                                       prog_loop:
+[1153]    131C: 51                                    push cx
+[1154]    131D: E8 0A 00                              call delay_short
+[1155]        :                                       
+[1156]    1320: B4 02                                 mov ah, 02h
+[1157]    1322: B2 2E                                 mov dl, '.'
+[1158]    1324: CD 21                                 int 21h
+[1159]        :                                       
+[1160]    1326: 59                                    pop cx
+[1161]    1327: E2 F3                                 loop prog_loop
+[1162]    1329: C3                                    ret
+[1163]        :                                       
+[1164]        :                                       ; ===== DELAY FUNCTIONS =====
+[1165]    132A:                                       delay_short:
+[1166]    132A: 51                                    push cx
+[1167]    132B: B9 FF FF                              mov cx, 0FFFFh
+[1168]    132E:                                       ds_loop:
+[1169]    132E: 90                                    nop
+[1170]    132F: E2 FD                                 loop ds_loop
+[1171]    1331: 59                                    pop cx
+[1172]    1332: C3                                    ret
+[1173]        :                                       
+[1174]    1333:                                       delay_medium:
+[1175]    1333: 51                                    push cx
+[1176]    1334: B9 05 00                              mov cx, 5
+[1177]    1337:                                       dm_outer:
+[1178]    1337: 51                                    push cx
+[1179]    1338: B9 FF FF                              mov cx, 0FFFFh
+[1180]    133B:                                       dm_inner:
+[1181]    133B: 90                                    nop
+[1182]    133C: E2 FD                                 loop dm_inner
+[1183]    133E: 59                                    pop cx
+[1184]    133F: E2 F6                                 loop dm_outer
+[1185]    1341: 59                                    pop cx
+[1186]    1342: C3                                    ret
+[1187]        :                                       
+[1188]    1343:                                       delay_long:
+[1189]    1343: 51                                    push cx
+[1190]    1344: B9 0A 00                              mov cx, 10
+[1191]    1347:                                       dl_outer:
+[1192]    1347: 51                                    push cx
+[1193]    1348: B9 FF FF                              mov cx, 0FFFFh
+[1194]    134B:                                       dl_inner:
+[1195]    134B: 90                                    nop
+[1196]    134C: E2 FD                                 loop dl_inner
+[1197]    134E: 59                                    pop cx
+[1198]    134F: E2 F6                                 loop dl_outer
+[1199]    1351: 59                                    pop cx
+[1200]    1352: C3                                    ret
+[1201]        :                                       
+[1202]        :                                       ; ===== WAIT FOR KEY PRESS =====
+[1203]    1353:                                       wait_key:
+[1204]    1353: B4 09                                 mov ah, 09h
+[1205]    1355: BA A6 0B                              mov dx, offset separator
+[1206]    1358: CD 21                                 int 21h
+[1207]        :                                       
+[1208]    135A: B4 02                                 mov ah, 02h
+[1209]    135C: B2 0D                                 mov dl, 13
+[1210]    135E: CD 21                                 int 21h
+[1211]    1360: B2 0A                                 mov dl, 10
+[1212]    1362: CD 21                                 int 21h
+[1213]    1364: B2 50                                 mov dl, 'P'
+[1214]    1366: CD 21                                 int 21h
+[1215]    1368: B2 72                                 mov dl, 'r'
+[1216]    136A: CD 21                                 int 21h
+[1217]    136C: B2 65                                 mov dl, 'e'
+[1218]    136E: CD 21                                 int 21h
+[1219]    1370: B2 73                                 mov dl, 's'
+[1220]    1372: CD 21                                 int 21h
+[1221]    1374: B2 73                                 mov dl, 's'
+[1222]    1376: CD 21                                 int 21h
+[1223]    1378: B2 20                                 mov dl, ' '
+[1224]    137A: CD 21                                 int 21h
+[1225]    137C: B2 61                                 mov dl, 'a'
+[1226]    137E: CD 21                                 int 21h
+[1227]    1380: B2 6E                                 mov dl, 'n'
+[1228]    1382: CD 21                                 int 21h
+[1229]    1384: B2 79                                 mov dl, 'y'
+[1230]    1386: CD 21                                 int 21h
+[1231]    1388: B2 20                                 mov dl, ' '
+[1232]    138A: CD 21                                 int 21h
+[1233]    138C: B2 6B                                 mov dl, 'k'
+[1234]    138E: CD 21                                 int 21h
+[1235]    1390: B2 65                                 mov dl, 'e'
+[1236]    1392: CD 21                                 int 21h
+[1237]    1394: B2 79                                 mov dl, 'y'
+[1238]    1396: CD 21                                 int 21h
+[1239]    1398: B2 2E                                 mov dl, '.'
+[1240]    139A: CD 21                                 int 21h
+[1241]    139C: B2 2E                                 mov dl, '.'
+[1242]    139E: CD 21                                 int 21h
+[1243]    13A0: B2 2E                                 mov dl, '.'
+[1244]    13A2: CD 21                                 int 21h
+[1245]        :                                       
+[1246]    13A4: B4 01                                 mov ah, 01h
+[1247]    13A6: CD 21                                 int 21h
+[1248]    13A8: C3                                    ret
+[1249]        :                                       
+[1250]        :                                       ; ===== PRINT NUMBER =====
+[1251]    13A9:                                       print_number:
+[1252]    13A9: 50                                    push ax
+[1253]    13AA: 53                                    push bx
+[1254]    13AB: 51                                    push cx
+[1255]    13AC: 52                                    push dx
+[1256]        :                                       
+[1257]    13AD: 3D 00 00                              cmp ax, 0
+[1258]    13B0: 75 08                                 jne pn_start
+[1259]    13B2: B2 30                                 mov dl, '0'
+[1260]    13B4: B4 02                                 mov ah, 02h
+[1261]    13B6: CD 21                                 int 21h
+[1262]    13B8: EB 1A                                 jmp pn_done
+[1263]        :                                       
+[1264]    13BA:                                       pn_start:
+[1265]    13BA: BB 0A 00                              mov bx, 10
+[1266]    13BD: 33 C9                                 xor cx, cx
+[1267]        :                                       
+[1268]    13BF:                                       pn_div:
+[1269]    13BF: 33 D2                                 xor dx, dx
+[1270]    13C1: F7 F3                                 div bx
+[1271]    13C3: 52                                    push dx
+[1272]    13C4: 41                                    inc cx
+[1273]    13C5: 3D 00 00                              cmp ax, 0
+[1274]    13C8: 75 F5                                 jne pn_div
+[1275]        :                                       
+[1276]    13CA:                                       pn_print:
+[1277]    13CA: 5A                                    pop dx
+[1278]    13CB: 80 C2 30                              add dl, '0'
+[1279]    13CE: B4 02                                 mov ah, 02h
+[1280]    13D0: CD 21                                 int 21h
+[1281]    13D2: E2 F6                                 loop pn_print
+[1282]        :                                       
+[1283]    13D4:                                       pn_done:
+[1284]    13D4: 5A                                    pop dx
+[1285]    13D5: 59                                    pop cx
+[1286]    13D6: 5B                                    pop bx
+[1287]    13D7: 58                                    pop ax
+[1288]    13D8: C3                                    ret
+[1289]        :                                       
+[1290]        :                                       ;=============================================================================
+[1291]        :                                       ; EXIT PROGRAM
+[1292]        :                                       ;=============================================================================
+[1293]        :                                       
+[1294]    13D9:                                       exit_program:
+[1295]    13D9: E8 A8 F8                              call show_card_eject
+[1296]    13DC: E8 54 FF                              call delay_medium
+[1297]        :                                       
+[1298]    13DF: B4 4C                                 mov ah, 4Ch
+[1299]    13E1: B0 00                                 mov al, 0
+[1300]    13E3: CD 21                                 int 21h
+[1301]        :                                       
+[1302]        :                                       end main_start
+[1303]        :                                       
+ 
+===================================================================================================
+ 
+
+
+
+
+===================================================================================================
